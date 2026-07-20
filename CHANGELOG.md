@@ -4,6 +4,10 @@
 [![license](https://img.shields.io/npm/l/@nkanoya/my-own-map-vue)](./LICENSE)
 [![downloads](https://img.shields.io/npm/dm/@nkanoya/my-own-map-vue)](https://www.npmjs.com/package/@nkanoya/my-own-map-vue)
 
+## v0.1.13 (正式)
+
+- `annotations` 现在同时支持平铺数组 `[{...}, {...}]` 和嵌套数组 `[[...], [...]]`（一次 flatMap 遍历，无深拷贝）。
+
 ## v0.1.12 (正式)
 
 - 新增 `debug` prop：左键复制 `x: %d, y: %d`，右键复制 `x: %d, y: %d, visible: %.2f`（均复制到剪贴板）。
