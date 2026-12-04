@@ -128,7 +128,15 @@ from the origin" on the underlying image.
 | `styles` | `Array<{ fontSize?, fontWeight?, color?, stroke?, textShadow? }>` | `[]` | Per-label style groups. Each annotation points at one via its `style` index; omitted fields and out-of-range / `-1` indices fall back to the component defaults. Independent of `level`. |
 | `showCoordinate` | `Boolean` | `true` | Show the live cursor coordinate readout. |
 | `coordinatePrecision` | `Number` | `1` | Decimal places in the readout. |
-| `debug` | `Boolean` | `false` | Left click copies `x: %d, y: %d` (user coords) to clipboard; right click copies `x: %d, y: %d, visible: %.2f` (coords + scale). |
+| `debug` | `Boolean` | `false` | While coordinate picking is active, right click also copies `x: %d, y: %d, visible: %.2f` (coords + scale). Does not automatically enable picking. |
+
+### Coordinate picking
+
+Use the **取坐标** (Pick coordinates) toolbar button to enter or leave coordinate-picker mode. It starts off, including when `debug` is true. The active button and crosshair indicate the current mode. Click and release to copy `x: <rounded x>, y: <rounded y>` in user coordinates; dragging still pans the map and never copies. Picking stays active after each copy so you can collect several points; press Escape or the button again to exit.
+
+The map shows copy success and failure. If clipboard access is unavailable or denied, a read-only field lets you select and copy the coordinates manually. Clipboard access normally requires HTTPS or localhost and browser permission. Touch devices show the mode instruction without requiring a hover cursor.
+
+Toolbar and feedback controls do not trigger map gestures. Labels can be dragged to pan; their existing click events continue to work when not picking, while picking temporarily suppresses annotation interactions and copies the actual pointer position instead.
 
 ### annotations
 
