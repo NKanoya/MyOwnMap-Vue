@@ -79,8 +79,7 @@ const props = defineProps({
   // number of decimals for the coordinate readout
   coordinatePrecision: { type: Number, default: 1 },
 
-  // debug mode: left click copies "x: %d, y: %d" (user coords) to clipboard;
-  // right click copies "x: %d, y: %d, visible: %.2f" (user coords + scale).
+  // In coordinate-picker mode, debug also enables right-click copying with scale.
   debug: { type: Boolean, default: false },
 })
 
@@ -104,7 +103,38 @@ const {
 const containerRef = ref(null)
 const imageRef = ref(null)
 const naturalSize = ref({ w: 0, h: 0 })
-const pan = ref({ active: false, startX: 0, startY: 0, moved: false })
+const pan = ref(null)
+const pickingCoordinates = ref(false)
+const pickerPointer = ref(null)
+const copyFeedback = ref(null)
+const suppressLabelClick = ref(false)
+let feedbackTimer = null
+let copyRequest = 0
+let disposed = false
+const DRAG_THRESHOLD = 5
+
+const pickerMessage = computed(() => {
+  if (copyFeedback.value?.status === 'success') return `已复制：${copyFeedback.value.text}`
+  if (copyFeedback.value?.status === 'error') return '复制失败，请手动复制下方坐标'
+  if (copyFeedback.value?.status === 'pending') return '正在复制坐标…'
+  return '取坐标中 · 点击复制，拖动平移 · Esc 退出'
+})
+const pickerHintStyle = computed(() => ({
+  left: `${Math.max(8, Math.min(pickerPointer.value?.x + 16 || 8, state.containerW - 124))}px`,
+  top: `${Math.max(8, Math.min(pickerPointer.value?.y + 20 || 8, state.containerH - 40))}px`,
+}))
+
+function setCoordinatePicking(active) {
+  cancelPan()
+  pickingCoordinates.value = active
+  pickerPointer.value = null
+  copyFeedback.value = null
+  copyRequest++
+  clearTimeout(feedbackTimer)
+}
+function onEscape(e) {
+  if (e.key === 'Escape' && pickingCoordinates.value) setCoordinatePicking(false)
+}
 
 // live cursor position in user coordinates (for the readout overlay)
 const pointerUser = ref(null)
@@ -216,70 +246,129 @@ function syncBuffered() {
   buffered.value = { scale: state.scale, offsetX: state.offsetX, offsetY: state.offsetY }
 }
 
-// ---- debug helpers ----
-function writeDebugCoords(e, withScale) {
-  if (!props.debug) return false
+// ---- coordinate picker ----
+function isMapPoint(e) {
+  const rect = containerRef.value?.getBoundingClientRect()
+  return rect && e.clientX >= rect.left && e.clientX < rect.right
+    && e.clientY >= rect.top && e.clientY < rect.bottom
+    && !document.elementFromPoint(e.clientX, e.clientY)?.closest('[data-map-ui]')
+}
+
+async function copyCoordinates(e, withScale = false) {
+  if (!pickingCoordinates.value || !naturalSize.value.w || !isMapPoint(e)) return
   const rect = containerRef.value.getBoundingClientRect()
   const { ux, uy } = screenToUser(e.clientX - rect.left, e.clientY - rect.top)
   const text = withScale
     ? `x: ${Math.round(ux)}, y: ${Math.round(uy)}, visible: ${state.scale.toFixed(2)}`
     : `x: ${Math.round(ux)}, y: ${Math.round(uy)}`
-  navigator.clipboard.writeText(text).catch(() => {})
-  return true
+  const request = ++copyRequest
+  clearTimeout(feedbackTimer)
+  copyFeedback.value = { status: 'pending', text }
+  try {
+    if (!navigator.clipboard?.writeText) throw new Error('Clipboard unavailable')
+    await navigator.clipboard.writeText(text)
+    if (disposed || request !== copyRequest || !pickingCoordinates.value) return
+    copyFeedback.value = { status: 'success', text }
+    feedbackTimer = setTimeout(() => { copyFeedback.value = null }, 1800)
+  } catch {
+    if (disposed || request !== copyRequest || !pickingCoordinates.value) return
+    copyFeedback.value = { status: 'error', text }
+  }
 }
 
 function onContextMenu(e) {
-  writeDebugCoords(e, true)
+  if (pickingCoordinates.value && props.debug && !e.target.closest('[data-map-ui]')) {
+    e.preventDefault()
+    copyCoordinates(e, true)
+  }
 }
 
 // ---- pointer pan ----
 function onPointerDown(e) {
-  // debug left click: copy coords, don't pan
-  if (e.button === 0 && writeDebugCoords(e, false)) return
-  // ignore clicks on label buttons
-  if (e.target.closest('[data-map-label]')) return
-  pan.value = { active: true, startX: e.clientX, startY: e.clientY, moved: false }
+  if (e.target.closest('[data-map-ui]')) return
+  if (e.isPrimary === false) {
+    suppressLabelClick.value = true
+    cancelPan()
+    return
+  }
+  if (e.button !== 0 || pan.value) return
+  suppressLabelClick.value = false
+  pan.value = {
+    pointerId: e.pointerId, originX: e.clientX, originY: e.clientY,
+    lastX: e.clientX, lastY: e.clientY, moved: false,
+  }
   window.addEventListener('pointermove', onPointerMove)
   window.addEventListener('pointerup', onPointerUp)
+  window.addEventListener('pointercancel', cancelPan)
+  window.addEventListener('blur', cancelPan)
 }
 
 function onPointerMove(e) {
-  if (!pan.value.active) return
-  const dx = e.clientX - pan.value.startX
-  const dy = e.clientY - pan.value.startY
-  if (Math.abs(dx) > 2 || Math.abs(dy) > 2) pan.value.moved = true
-  pan.value.startX = e.clientX
-  pan.value.startY = e.clientY
+  const gesture = pan.value
+  if (!gesture || e.pointerId !== gesture.pointerId) return
+  if (!gesture.moved) {
+    if (Math.hypot(e.clientX - gesture.originX, e.clientY - gesture.originY) < DRAG_THRESHOLD) return
+    gesture.moved = true
+    suppressLabelClick.value = true
+  }
+  const dx = e.clientX - gesture.lastX
+  const dy = e.clientY - gesture.lastY
+  gesture.lastX = e.clientX
+  gesture.lastY = e.clientY
   panBy(dx, dy)
   syncBuffered()
   emitViewChange()
 }
 
 function onPointerUp(e) {
-  const didMove = pan.value.moved
-  pan.value = { active: false, startX: 0, startY: 0, moved: false }
+  const gesture = pan.value
+  if (!gesture || e.pointerId !== gesture.pointerId) return
+  const didMove = gesture.moved
+    || Math.hypot(e.clientX - gesture.originX, e.clientY - gesture.originY) >= DRAG_THRESHOLD
+  suppressLabelClick.value = didMove
+  cancelPan()
+  if (!didMove) copyCoordinates(e)
+}
+
+function cancelPan() {
+  pan.value = null
   window.removeEventListener('pointermove', onPointerMove)
   window.removeEventListener('pointerup', onPointerUp)
-  // A click without drag leaves room for future interaction (e.g. placing a point).
-  // We intentionally do nothing here for now.
+  window.removeEventListener('pointercancel', cancelPan)
+  window.removeEventListener('blur', cancelPan)
+}
+
+function onAnnotationClick(a) {
+  if (!pickingCoordinates.value && !suppressLabelClick.value) emit('annotation-click', a)
+}
+function onAnnotationHover(a, e) {
+  if (!pickingCoordinates.value) emit('annotation-hover', a, e)
 }
 
 // ---- live cursor coordinate (independent of pan) ----
 function onPointerMoveContainer(e) {
+  if (e.target.closest('[data-map-ui]')) {
+    onPointerLeaveContainer()
+    return
+  }
+  const rect = containerRef.value.getBoundingClientRect()
+  pickerPointer.value = e.pointerType !== 'touch'
+    ? { x: e.clientX - rect.left, y: e.clientY - rect.top } : null
   if (!props.showCoordinate) {
     if (pointerUser.value) pointerUser.value = null
     return
   }
-  const rect = containerRef.value.getBoundingClientRect()
   const pt = screenToUser(e.clientX - rect.left, e.clientY - rect.top)
   pointerUser.value = pt
 }
 function onPointerLeaveContainer() {
   pointerUser.value = null
+  pickerPointer.value = null
 }
 
 // ---- wheel zoom (anchor at cursor) ----
 function onWheel(e) {
+  if (e.target.closest('[data-map-ui]')) return
   e.preventDefault()
   const rect = containerRef.value.getBoundingClientRect()
   const ax = e.clientX - rect.left
@@ -328,14 +417,23 @@ function resetView() {
 // ---- lifecycle ----
 let resizeObserver = null
 onMounted(() => {
+  window.addEventListener('keydown', onEscape)
   if (imageRef.value && imageRef.value.complete) onImageLoad()
   resizeObserver = new ResizeObserver(() => measureAndFit(false))
   if (containerRef.value) resizeObserver.observe(containerRef.value)
 })
 onBeforeUnmount(() => {
+  disposed = true
+  copyRequest++
+  clearTimeout(feedbackTimer)
+  window.removeEventListener('keydown', onEscape)
   resizeObserver?.disconnect()
-  window.removeEventListener('pointermove', onPointerMove)
-  window.removeEventListener('pointerup', onPointerUp)
+  cancelPan()
+})
+
+watch(() => props.imageSrc, () => {
+  naturalSize.value = { w: 0, h: 0 }
+  setCoordinatePicking(false)
 })
 
 watch(() => [props.origin.x, props.origin.y], () => {
@@ -363,9 +461,10 @@ defineExpose({
     <div
       ref="containerRef"
       class="cmap-container"
+      :class="{ 'cmap-container--picking': pickingCoordinates, 'cmap-container--panning': pan?.moved }"
       @pointerdown="onPointerDown"
       @pointermove="onPointerMoveContainer"
-      @contextmenu.prevent="onContextMenu"
+      @contextmenu="onContextMenu"
       @pointerleave="onPointerLeaveContainer"
       @wheel="onWheel"
     >
@@ -400,8 +499,8 @@ defineExpose({
             textShadow: a.resolvedStyle.textShadow,
           }"
           data-map-label
-          @click.stop="emit('annotation-click', a)"
-          @mouseenter="emit('annotation-hover', a, $event)"
+          @click.stop="onAnnotationClick(a)"
+          @mouseenter="onAnnotationHover(a, $event)"
         >
           <div
             v-if="resolveIcon(a.icon) || (a.icon && typeof a.icon === 'string')"
@@ -433,12 +532,32 @@ defineExpose({
       </div>
 
       <!-- live cursor coordinate readout (top-left), hideable via prop -->
-      <div v-if="showCoordinate && computedPointerUser" class="cmap-coordinate">
+      <div v-if="showCoordinate && computedPointerUser && !pickingCoordinates" class="cmap-coordinate">
         x: {{ computedPointerUser.x }} &nbsp; y: {{ computedPointerUser.y }}
       </div>
 
-      <!-- floating zoom controls: plain HTML buttons with inline SVG icons -->
-      <div class="cmap-controls" role="group" aria-label="map controls">
+      <div v-if="pickingCoordinates" class="cmap-picker-status" data-map-ui
+        :class="{ 'cmap-picker-status--error': copyFeedback?.status === 'error' }"
+        @pointerdown.stop @click.stop @wheel.stop @contextmenu.stop>
+        <span role="status" aria-live="polite" aria-atomic="true">{{ pickerMessage }}</span>
+        <input v-if="copyFeedback?.status === 'error'" class="cmap-picker-fallback"
+          :value="copyFeedback.text" readonly aria-label="待复制的地图坐标"
+          @focus="$event.target.select()" @click="$event.target.select()" />
+      </div>
+      <div v-if="pickingCoordinates && pickerPointer && !pan?.moved" class="cmap-picker-hint"
+        :style="pickerHintStyle" aria-hidden="true">点击复制坐标</div>
+
+      <!-- UI events never start a map gesture. -->
+      <div class="cmap-controls" role="group" aria-label="map controls" data-map-ui
+        @pointerdown.stop @click.stop @wheel.stop @contextmenu.stop>
+        <button type="button" class="cmap-btn cmap-btn--picker"
+          :class="{ 'cmap-btn--selected': pickingCoordinates }"
+          :aria-pressed="pickingCoordinates" aria-label="取坐标"
+          :title="pickingCoordinates ? '退出取坐标（Esc）' : '取坐标'"
+          @click="setCoordinatePicking(!pickingCoordinates)">
+          <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><circle cx="12" cy="12" r="7" /><path d="M12 2v5m0 10v5M2 12h5m10 0h5" /></svg>
+          <span>取坐标</span>
+        </button>
         <button type="button" class="cmap-btn" @click="zoomIn" aria-label="zoom in">
           <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path d="M11 5h2v6h6v2h-6v6h-2v-6H5v-2h6z" fill="currentColor" /></svg>
         </button>

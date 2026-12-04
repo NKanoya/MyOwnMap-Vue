@@ -18,6 +18,67 @@
 .cmap-container:active {
   cursor: grabbing;
 }
+.cmap-container--picking,
+.cmap-container--picking:active {
+  cursor: crosshair;
+}
+.cmap-container--picking .cmap-label {
+  pointer-events: none;
+}
+.cmap-container--panning,
+.cmap-container--panning:active {
+  cursor: grabbing;
+}
+
+/* Coordinate picking stays visible on touch devices without a hover cursor. */
+.cmap-picker-status {
+  position: absolute;
+  top: 0.6rem;
+  left: 0.6rem;
+  z-index: 6;
+  max-width: calc(100% - 1.2rem);
+  box-sizing: border-box;
+  padding: 0.45rem 0.65rem;
+  border-radius: 0.5rem;
+  color: #1e40af;
+  background: rgba(239, 246, 255, 0.96);
+  font: 0.78rem/1.5 system-ui, sans-serif;
+  overflow-wrap: anywhere;
+  cursor: default;
+}
+.cmap-picker-status--error {
+  color: #9a3412;
+  background: rgba(255, 247, 237, 0.97);
+}
+.cmap-picker-fallback {
+  display: block;
+  width: 100%;
+  min-width: 0;
+  box-sizing: border-box;
+  margin-top: 0.35rem;
+  padding: 0.35rem 0.45rem;
+  border: 1px solid currentColor;
+  border-radius: 0.3rem;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  user-select: text;
+  cursor: text;
+}
+.cmap-picker-hint {
+  position: absolute;
+  z-index: 7;
+  padding: 0.35rem 0.55rem;
+  border-radius: 0.35rem;
+  background: rgba(15, 23, 42, 0.86);
+  color: #fff;
+  font: 0.75rem/1.5 system-ui, sans-serif;
+  white-space: nowrap;
+  pointer-events: none;
+}
+@media (hover: none) {
+  .cmap-picker-hint { display: none; }
+}
 
 /* ---- coordinate readout ---- */
 .cmap-coordinate {
@@ -79,6 +140,18 @@
 .cmap-btn:focus-visible {
   outline: 2px solid #000;
   outline-offset: 1px;
+}
+.cmap-btn--picker {
+  width: auto;
+  gap: 0.35rem;
+  padding: 0 0.55rem;
+  white-space: nowrap;
+}
+.cmap-btn--selected,
+.cmap-btn--selected:hover,
+.cmap-btn--selected:active {
+  color: #1d4ed8;
+  background: #dbeafe;
 }
 
 /* ---- map + labels ---- */
