@@ -255,9 +255,24 @@ npm install
 npm run dev
 ```
 
-The demo in `src/App.vue` mixes three annotation levels and exposes the
-threshold sliders + a bold toggle so you can exercise every prop live. Drop a
-test image under `public/maps/` and point the demo's `imageSrc` at it.
+The interactive demo in `src/App.vue` starts with a small built-in SVG map;
+no private test image or external service is required. You can select a local
+image (read in the browser only), adjust the annotation visibility threshold,
+toggle label styling, reproduce overlapping labels, and inspect click events.
+Use the map's coordinate-picker button to check copying and drag behavior.
+This is a manual playground, not an automated test suite.
+
+```sh
+npm run build       # build the demo into dist-demo/
+npm run preview     # preview dist-demo/
+npm run build:lib   # build only the library into dist/
+npm pack --dry-run  # build and inspect the npm package without publishing
+```
+
+The npm package uses an explicit file allowlist: library JavaScript, CSS,
+types, README files, and license only. The demo, `public/` maps, `dist-demo/`,
+and development tools are excluded. Vue remains a peer dependency.
+`prepack` rebuilds the library for both `npm pack` and `npm publish`.
 
 ---
 

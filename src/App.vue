@@ -1,128 +1,155 @@
 <script setup>
-import { ref, h, defineComponent } from 'vue'
+import { computed, onBeforeUnmount, ref } from 'vue'
 import MyOwnMap from './components/MyOwnMap.vue'
 
-// Test image lives in public/maps/ and is git-ignored — swap in your own.
-const imageSrc = '/maps/test.png'
-
-// Origin: some pixel on the image that user-space (0,0) maps to.
+// This entry belongs to the demo only; src/index.js never imports it.
+const defaultImage = `${import.meta.env.BASE_URL}demo-map.svg`
+const imageSrc = ref(defaultImage)
+const imageName = ref('内置演示地图 · 1600 × 1000')
+const fileInput = ref(null)
+let objectUrl = null
 const origin = { x: 800, y: 500 }
-
-// Style groups (index into the `styles` prop). Independent of `level`.
-// Anything omitted falls back to the component defaults (white, 14px, bold, outlined).
-const styles = [
-  {}, // 0: unused
-  { fontSize: 20, color: '#fde047' }, // 1: 亮黄大字
-  { color: '#86efac' }, // 2: 薄荷绿，字号/字重沿用默认
-  { color: '#ffffff', stroke: 'none', textShadow: 'none', fontWeight: 400 }, // 3: 无描边白字
-  { iconBg: '#1a1a1a', iconColor: '#fde047' }, // 4: 暗底图标 + 黄色图标
-]
-
-// Annotations in user coordinates (+x right, +y down, image-pixel units).
-// visible: zoom scale threshold — annotation shows when scale >= value.
-// Negative / unset = always visible. style: index into `styles`, -1 = default.
-const annotations = [
-  { id: 1, x: -1200, y: -900,  text: 'Zone North-West',  style: 1, icon: { lucide: 'Home' } },
-  { id: 2, x: 0,  y: 0,  text: 'Zone North-East',  style: 1, icon: { lucide: 'MapPin' } },
-  { id: 3, x: 0, y: 0,   text: 'Zone\nSouth-West', style: 2, visible: 0.5 },
-  { id: 4, x: 1200,  y: 600,   text: 'Zone South-East',  style: 2, visible: 0.5 },
-  { id: 5, x: 0,     y: 0,     text: 'Origin',           style: -1 },
-  { id: 6, x: -400,  y: -260,  text: 'Hall A',           style: -1, visible: 2.5 },
-  { id: 7, x: 380,   y: -200,  text: 'Hall B',           style: -1, icon: { lucide: 'Plane' }, visible: 2.5 },
-  { id: 8, x: -300,  y: 260,   text: 'Garden',           style: 2, icon: { lucide: 'Bookmark' }, visible: 1.2 },
-  { id: 9, x: 420,   y: 200,   text: 'Cafeteria',        style: 1, visible: 1.2 },
-  { id: 10, x: -120, y: -60,   text: 'Reception\ndesk',  style: 1, icon: { lucide: 'Building' }, visible: 3.0 },
-  { id: 11, x: 140,  y: 40,    text: 'Storage room',     style: 2, visible: 3.0 },
-  { id: 12, x: -40,  y: 120,   text: 'Fire exit',        style: 4, visible: -1 },
-]
-
-// levelThresholds[i] is the zoom scale at which level i appears (-1 = always).
-const levelThresholds = ref([0.4, 0.8])
-
-// Icon resolver — wire any icon library without shipping it in the bundle.
-// Here's a Lucide-style mock: the annotation says {lucide: 'Home'} and we map
-// it to a Vue component. Swap the body with lucide-vue-next / heroicons / etc.
-// h()-based icon components (no template compiler needed at runtime)
-const svg = (attrs, children) => h('svg', { viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor', strokeWidth: 2, ...attrs }, children);
-const lucideIcons = {
-  Home: defineComponent({ render: () => svg({}, [h('path', { d: 'M3 9l9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z' })]) }),
-  Plane: defineComponent({ render: () => svg({}, [h('path', { d: 'M14.5 6.5l3-3 3 3-3 3-3-3z' }), h('path', { d: 'M2 12h20M12 2v20' })]) }),
-  Bookmark: defineComponent({ render: () => svg({}, [h('path', { d: 'M19 21l-7-5-7 5V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2z' })]) }),
-  MapPin: defineComponent({ render: () => svg({}, [h('path', { d: 'M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z' }), h('circle', { cx: 12, cy: 10, r: 3 })]) }),
-  Building: defineComponent({ render: () => svg({}, [h('rect', { x: 4, y: 2, width: 16, height: 20, rx: 2 }), h('path', { d: 'M9 22v-4h6v4M8 6h.01M16 6h.01' })]) }),
-}
-// Supports both {lucide:'Home'} (returns bare component) and
-// 'lucide:book-marked' (returns {component, props}) — matching the
-// <Icon name="lucide:..." /> pattern used in the host project.
-// Stand-in for the host project's globally-registered <Icon name="lucide:..." />
-const Icon = null
-const getIcon = (desc) => {
-  if (typeof desc === 'string') {
-    return Icon ? { component: Icon, props: { name: desc } } : null
-  }
-  if (desc?.lucide && lucideIcons[desc.lucide]) {
-    return lucideIcons[desc.lucide]  // the defineComponent(...) component
-  }
-  return null
-}
+const detailThreshold = ref(1.2)
 const labelBold = ref(true)
-const pixelated = ref(true)
-
-const mapRef = ref(null)
+const pixelated = ref(false)
+const showCoordinate = ref(true)
+const debug = ref(false)
+const overlap = ref(false)
+const showLabels = ref(true)
 const view = ref(null)
-function onViewChange(v) {
-  view.value = v
-}
+const lastClick = ref(null)
+const styles = [
+  { fontSize: 20, color: '#fff' },
+  { fontSize: 14, color: '#fef08a' },
+]
+const baseAnnotations = [
+  { id: 'north-west', x: -430, y: -265, text: '西北区 · 展馆 A', style: 0 },
+  { id: 'north-east', x: 430, y: -265, text: '东北区 · 展馆 B', style: 0 },
+  { id: 'south-west', x: -430, y: 265, text: '西南区 · 花园', style: 0 },
+  { id: 'south-east', x: 430, y: 265, text: '东南区 · 餐厅', style: 0 },
+  { id: 'origin', x: 0, y: 0, text: '原点 (0, 0)', style: 0 },
+  { id: 'reception', x: -580, y: -150, text: '接待处\n详细标注', style: 1, detail: true },
+  { id: 'entrance', x: 280, y: -150, text: '展馆入口', style: 1, detail: true },
+  { id: 'rest', x: -580, y: 380, text: '休息区', style: 1, detail: true },
+  { id: 'counter', x: 580, y: 380, text: '服务台', style: 1, detail: true },
+]
+const annotations = computed(() => {
+  if (!showLabels.value) return []
+  const labels = baseAnnotations.map(({ detail, ...a }) => ({
+    ...a, visible: detail ? detailThreshold.value : 0,
+  }))
+  if (overlap.value) labels.push({ id: 'overlap', x: 0, y: 0, text: '同坐标标注 · 重叠复现', style: 1 })
+  return labels
+})
 
+function releaseImage() {
+  if (objectUrl) URL.revokeObjectURL(objectUrl)
+  objectUrl = null
+}
+function useLocalImage(e) {
+  const file = e.target.files?.[0]
+  if (!file) return
+  releaseImage()
+  objectUrl = URL.createObjectURL(file)
+  imageSrc.value = objectUrl
+  imageName.value = `${file.name} · ${(file.size / 1024 / 1024).toFixed(2)} MB`
+  lastClick.value = null
+}
+function restoreDemo() {
+  releaseImage()
+  imageSrc.value = defaultImage
+  imageName.value = '内置演示地图 · 1600 × 1000'
+  if (fileInput.value) fileInput.value.value = ''
+  lastClick.value = null
+}
+onBeforeUnmount(releaseImage)
 </script>
 
 <template>
-  <div style="max-width: 1100px; margin: 2rem auto; padding: 0 1rem; font-family: sans-serif;">
-    <h1 style="margin-bottom: 0.25rem;">MyOwnMap demo</h1>
-    <p style="color:#666; margin-top: 0;">
-      Origin set at image pixel (800, 500). Drag to pan, scroll to zoom.
-      Labels have 3 visibility levels gated by zoom.
-    </p>
+  <main class="demo-page">
+    <header class="demo-header">
+      <div>
+        <p class="demo-eyebrow">COMPONENT PLAYGROUND</p>
+        <h1>MyOwnMap 演示</h1>
+        <p class="demo-description">拖动平移，滚轮缩放；点击画布右下角「取坐标」后，单击复制坐标，按 Esc 退出。</p>
+      </div>
+      <span class="demo-badge">仅用于开发演示</span>
+    </header>
 
-    <div style="display:flex; gap:1.2rem; align-items:center; flex-wrap:wrap; margin:0.5rem 0; font-size:0.85rem; color:#555;">
-      <span style="font-weight:600;">Level thresholds:</span>
-      <label style="display:flex; align-items:center; gap:0.4rem;">
-        L2 ≥ <input type="range" min="0.05" max="2" step="0.05" v-model.number="levelThresholds[0]" />
-        <span style="font-variant-numeric:tabular-nums; width:3ch;">{{ levelThresholds[0].toFixed(2) }}</span>
+    <section class="demo-settings" aria-label="演示设置">
+      <div class="demo-image-row">
+        <span class="demo-image-name">{{ imageName }}</span>
+        <label class="demo-file-button">
+          选择本地底图
+          <input ref="fileInput" type="file" accept="image/*" @change="useLocalImage" />
+        </label>
+        <button type="button" class="demo-button" @click="restoreDemo">恢复演示地图</button>
+      </div>
+      <p class="demo-note">本地图片仅在浏览器内读取。更换底图后仍使用演示坐标，适合检查大图加载、缩放和取坐标。</p>
+      <div class="demo-options">
+        <label><input v-model="showLabels" type="checkbox" /> 显示标注</label>
+        <label><input v-model="labelBold" type="checkbox" /> 粗体</label>
+        <label><input v-model="pixelated" type="checkbox" /> 像素化底图</label>
+        <label><input v-model="showCoordinate" type="checkbox" /> 实时坐标</label>
+        <label><input v-model="debug" type="checkbox" /> 取坐标时右键附带倍率</label>
+        <label><input v-model="overlap" type="checkbox" /> 复现同坐标重叠</label>
+      </div>
+      <label class="demo-threshold">
+        详细标注显示阈值
+        <input v-model.number="detailThreshold" type="range" min="0.2" max="3" step="0.1" />
+        <output>{{ detailThreshold.toFixed(1) }}×</output>
       </label>
-      <label style="display:flex; align-items:center; gap:0.4rem;">
-        L3 ≥ <input type="range" min="0.1" max="3" step="0.05" v-model.number="levelThresholds[1]" />
-        <span style="font-variant-numeric:tabular-nums; width:3ch;">{{ levelThresholds[1].toFixed(2) }}</span>
-      </label>
-      <label style="display:inline-flex; align-items:center; gap:0.3rem; margin-left:0.5rem;">
-        <input type="checkbox" v-model="labelBold" />
-        bold
-      </label>
-      <label style="display:inline-flex; align-items:center; gap:0.3rem;">
-        <input type="checkbox" v-model="pixelated" />
-        pixelated
-      </label>
-    </div>
+    </section>
 
     <MyOwnMap
-      ref="mapRef"
       :imageSrc="imageSrc"
       :origin="origin"
       :annotations="annotations"
-      :levelThresholds="levelThresholds"
       :labelBold="labelBold"
       :pixelated="pixelated"
       :styles="styles"
-      :icons="getIcon"
-      :showCoordinate="true"
-      :coordinatePrecision="1"
+      :showCoordinate="showCoordinate"
+      :debug="debug"
       width="100%"
-      height="640px"
-      @view-change="onViewChange"
+      height="min(640px, 65vh)"
+      @view-change="view = $event"
+      @annotation-click="lastClick = $event"
     />
 
-    <p v-if="view" style="color:#888; font-size: 0.85rem; margin-top: 0.5rem;">
-      scale: {{ view.scale.toFixed(3) }} · bold: {{ labelBold }}
-    </p>
-  </div>
+    <footer class="demo-status" aria-live="polite">
+      <span>当前倍率：{{ view ? `${(view.scale * 100).toFixed(1)}%` : '—' }}</span>
+      <span>最近点击：{{ lastClick ? lastClick.text.replaceAll('\n', ' ') : '点击任意标注查看事件反馈' }}</span>
+    </footer>
+    <p class="demo-note">此页用于人工交互检查。演示页面、底图和开发工具均不包含在 npm 发布包中。</p>
+  </main>
 </template>
+
+<style>
+body { margin: 0; background: #f8fafc; color: #1e293b; font-family: system-ui, sans-serif; }
+.demo-page { max-width: 1200px; margin: 0 auto; padding: 32px 24px; }
+.demo-header { display: flex; justify-content: space-between; align-items: flex-start; gap: 20px; margin-bottom: 24px; }
+.demo-eyebrow { margin: 0 0 8px; font-size: 11px; font-weight: 700; letter-spacing: .14em; color: #2563eb; }
+.demo-header h1 { margin: 0; font-size: 28px; }
+.demo-description { margin: 10px 0 0; color: #64748b; font-size: 14px; line-height: 1.7; }
+.demo-badge { padding: 6px 10px; border-radius: 6px; background: #eff6ff; color: #2563eb; white-space: nowrap; font-size: 12px; }
+.demo-settings { padding: 16px; margin-bottom: 16px; background: #fff; border: 1px solid #e2e8f0; border-radius: 10px; }
+.demo-image-row, .demo-options, .demo-threshold { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 20px; font-size: 13px; }
+.demo-image-name { margin-right: auto; overflow-wrap: anywhere; min-width: 0; }
+.demo-button, .demo-file-button { padding: 8px 12px; border: 0; border-radius: 6px; background: #f1f5f9; color: #334155; font: inherit; font-size: 13px; cursor: pointer; }
+.demo-button:hover, .demo-file-button:hover { background: #e2e8f0; }
+.demo-file-button:focus-within, .demo-button:focus-visible { outline: 2px solid #2563eb; outline-offset: 2px; }
+.demo-file-button { position: relative; }
+.demo-file-button input { position: absolute; inset: 0; width: 100%; opacity: 0; cursor: pointer; }
+.demo-note { margin: 10px 0 16px; color: #64748b; font-size: 12px; line-height: 1.7; }
+.demo-options label { display: inline-flex; align-items: center; gap: 5px; }
+.demo-options input, .demo-threshold input { accent-color: #2563eb; }
+.demo-threshold { margin-top: 16px; }
+.demo-threshold output { font-variant-numeric: tabular-nums; }
+.demo-status { display: flex; flex-wrap: wrap; gap: 8px 28px; margin-top: 14px; font-size: 13px; color: #475569; }
+@media (max-width: 600px) {
+  .demo-page { padding: 20px 12px; }
+  .demo-header { flex-direction: column; gap: 12px; }
+  .demo-header h1 { font-size: 24px; }
+  .demo-image-name { width: 100%; }
+}
+</style>
