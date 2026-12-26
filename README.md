@@ -113,6 +113,8 @@ from the origin" on the underlying image.
 |------|------|---------|-------------|
 | `imageSrc` | `String` | *(required)* | Base-map image URL. |
 | `imageAlt` | `String` | `'map'` | Alt text for the image. |
+| `imageWidth`, `imageHeight` | `Number` | unset | Original image width and height in pixels. Provide both to enable early navigation. |
+| `previewSrc` | `String` | unset | Optional smaller version of the same map, with matching bounds and aspect ratio. |
 | `width` | `String` | `'100%'` | Any CSS length — component width. |
 | `height` | `String` | `'600px'` | Any CSS length — component height. |
 | `origin` | `{ x, y }` | `{ x: 0, y: 0 }` | Image pixel mapped to user `(0,0)`. |
@@ -147,8 +149,29 @@ Toolbar and feedback controls do not trigger map gestures. Labels can be dragged
 The toolbar displays the natural-image zoom percentage: 100% means one image
 pixel per CSS pixel. **Show full map** fits the whole image; **Restore initial
 view** applies `initialScale` and `initialCenter` again (or fits when unset).
-Zoom buttons are disabled at the limits. Image loading displays a status;
-failures display a retry button. Gestures and controls wait until the image is ready.
+Zoom buttons are disabled at the limits. For large maps, pass the full image dimensions and optionally a small preview.
+
+```vue
+<MyOwnMap
+  imageSrc="/maps/test.png"
+  :imageWidth="4608"
+  :imageHeight="4608"
+  previewSrc="/maps/test.preview.webp"
+  :initialScale="1"
+  :initialCenter="{ x: 2304, y: 2304 }"
+/>
+```
+
+Once the container has a measurable size and both image dimensions are positive and finite,
+the map applies the initial view and emits `view-ready`. Navigation, annotations and
+coordinate conversion are available immediately. Without both dimensions, a preview can
+still appear fitted to the container, but navigation waits for the full image.
+
+The original downloads in parallel with the preview. The decoded image replaces the
+preview at the current position and zoom. If the supplied dimensions were inaccurate,
+the map corrects the bounds using the original dimensions and keeps the center and zoom
+where possible. A failed preview is ignored. If the original fails, the map keeps the
+preview and any initialized view available during retry. Changing `imageSrc` starts a new view.
 
 Labels are display-only by default. Only a non-empty `url` or an `onClick`
 function opts a label into hover, press, keyboard activation and selection.
@@ -294,7 +317,8 @@ const annotations = [
 | `view-change` | `{ scale, offsetX, offsetY, visibleUserRect }` | Every pan / zoom. `visibleUserRect` is `{ x, y, w, h }` of the currently visible user-space rectangle — handy for your own dynamic annotations. |
 | `annotation-click` | `annotation` | An interactive label is activated by click or keyboard. |
 | `annotation-hover` | `(annotation, mouseEvent)` | Pointer enters an interactive label. |
-| `ready` | None | Each successfully loaded image is initialized, including retries. |
+| `view-ready` | None | The view is initialized for this source. May precede `ready` and requires a nonzero container size. |
+| `ready` | None | The full image has decoded successfully, including on retry. |
 | `error` | `{ imageSrc }` | The image fails to load or decode. The browser does not expose a precise network failure reason here. |
 | `update:selectedAnnotationId` | `string \| number \| null` | Selection changes; used by `v-model:selectedAnnotationId`. |
 
@@ -342,8 +366,16 @@ is unavailable. The demo includes control themes, click feedback, and a failure
 example. Restore the original test map to return from the failure example.
 Control themes do not recolor the image or restyle the annotations. Garden
 explicitly configures `onClick` for demonstration; the other labels stay display-only.
-Open `/tests/browser-smoke.html` through the dev server for automated DOM/pointer
-regression checks (synthetic events, not real-device touch input).
+Open `/tests/browser-smoke.html` through the dev server for automated image-loading and
+DOM/pointer checks (synthetic events, not real-device touch input).
+
+The demo reads the local PNG dimensions at Vite startup. To test progressive loading,
+put a matching `public/maps/test.preview.webp` next to the PNG and restart Vite.
+Older previews are ignored. You can generate one with ImageMagick.
+
+```sh
+magick public/maps/test.png -resize "384x384>" -strip -quality 80 public/maps/test.preview.webp
+```
 
 The npm file allowlist excludes the demo, tests, public maps, and development
 tools. `prepack` rebuilds the library before packaging or publishing. Only library

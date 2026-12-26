@@ -35,6 +35,10 @@ export type ViewChangePayload = {
 export type MyOwnMapProps = {
   imageSrc: string
   imageAlt?: string
+  /** Full-resolution dimensions, in pixels. Supply both to enable early navigation. */
+  imageWidth?: number
+  imageHeight?: number
+  previewSrc?: string
   width?: string
   height?: string
   origin?: Origin
@@ -52,6 +56,7 @@ export type MyOwnMapProps = {
   debug?: boolean
   theme?: 'light' | 'dark' | 'auto'
   selectedAnnotationId?: AnnotationId | null
+  onViewReady?: () => void
   onReady?: () => void
   onError?: (payload: { imageSrc: string }) => void
   onViewChange?: (payload: ViewChangePayload) => void

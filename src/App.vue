@@ -3,6 +3,12 @@ import { computed, onBeforeUnmount, ref, h, defineComponent } from 'vue'
 import MyOwnMap from './components/MyOwnMap.vue'
 
 const defaultImage = `${import.meta.env.BASE_URL}maps/test.png`
+const demoMap = __DEMO_MAP__
+const demoOptions = {
+  imageWidth: demoMap.imageWidth,
+  imageHeight: demoMap.imageHeight,
+  previewSrc: demoMap.hasPreview ? `${import.meta.env.BASE_URL}maps/test.preview.webp` : undefined,
+}
 const imageSrc = ref(defaultImage)
 const imageName = ref('test.png · 原测试底图')
 const fileInput = ref(null)
@@ -78,20 +84,36 @@ function useLocalImage(e) {
   if (!file) return
   releaseImage()
   objectUrl = URL.createObjectURL(file)
+  view.value = null
   imageSrc.value = objectUrl
   imageName.value = file.name
   imageStatus.value = 'loading'
 }
 function restoreDemo() {
+  if (imageSrc.value === defaultImage) {
+    if (imageStatus.value === 'error') {
+      imageStatus.value = 'loading'
+      mapRef.value.retryImage()
+    } else mapRef.value.resetView()
+    return
+  }
   releaseImage()
+  view.value = null
   imageSrc.value = defaultImage
   imageName.value = 'test.png · 原测试底图'
   if (fileInput.value) fileInput.value.value = ''
-  if (imageStatus.value !== 'ready') imageStatus.value = 'loading'
+  imageStatus.value = 'loading'
 }
 function showError() {
+  const brokenImage = 'data:image/png;base64,AA=='
+  if (imageSrc.value === brokenImage) {
+    mapRef.value.retryImage()
+    imageStatus.value = 'loading'
+    return
+  }
   releaseImage()
-  imageSrc.value = 'data:image/png;base64,AA=='
+  view.value = null
+  imageSrc.value = brokenImage
   imageName.value = '错误状态测试'
   imageStatus.value = 'loading'
 }
@@ -114,10 +136,11 @@ onBeforeUnmount(releaseImage)
     <div class="demo-workspace">
       <section class="demo-map-section" aria-label="地图演示">
         <MyOwnMap ref="mapRef" v-model:selectedAnnotationId="selectedId" :imageSrc="imageSrc" :origin="origin"
+          v-bind="imageSrc === defaultImage ? demoOptions : {}"
           :annotations="annotations" :styles="styles" :icons="getIcon" :labelBold="labelBold" :pixelated="pixelated" :theme="theme" :debug="debug"
           style="font-family: sans-serif" height="clamp(420px, 68vh, 720px)"
           @view-change="view = $event" @ready="imageStatus = 'ready'" @error="imageStatus = 'error'" />
-        <div class="demo-map-caption"><span>{{ imageName }}</span><span v-if="view && imageStatus === 'ready'">{{ (view.scale * 100).toFixed(1) }}% <i /> 原点 800, 500</span></div>
+        <div class="demo-map-caption"><span>{{ imageName }}</span><span v-if="view">{{ (view.scale * 100).toFixed(1) }}% <i /> 原点 800, 500</span></div>
         <p class="demo-note">使用原测试底图与原标注配置，主题切换仅改变控件。</p>
       </section>
       <aside class="demo-sidebar" aria-label="演示设置">

@@ -59,7 +59,12 @@
 .cmap-container--picking .cmap-label { pointer-events: none; }
 .cmap-container--panning, .cmap-container--panning .cmap-label { cursor: grabbing; }
 .cmap-world { position: absolute; inset: 0 auto auto 0; transform-origin: 0 0; will-change: transform; }
-.cmap-image { display: block; pointer-events: none; image-rendering: pixelated; image-rendering: crisp-edges; }
+.cmap-world--fit { inset: 0; }
+.cmap-world--fit img { object-fit: contain; }
+.cmap-image, .cmap-preview {
+  display: block; width: 100%; height: 100%; max-width: none; max-height: none; pointer-events: none;
+}
+.cmap-image { image-rendering: pixelated; image-rendering: crisp-edges; }
 .cmap-image--smooth { image-rendering: auto; }
 
 /* Keep the controls independent of the host's button and map label fonts. */
@@ -129,9 +134,22 @@
 .cmap-coordinate { display: flex; align-items: center; gap: 12px; padding: 7px 14px; color: var(--cmap-muted); }
 .cmap-coordinate b { margin-left: 4px; color: var(--cmap-text); font-weight: 500; }
 .cmap-notice { position: absolute; bottom: 78px; left: 50%; transform: translateX(-50%); z-index: 6; padding: 8px 14px; border-radius: 999px; background: var(--cmap-inverse-bg); color: var(--cmap-inverse-text); font: 13px/1.5 var(--cmap-ui-font); white-space: nowrap; pointer-events: none; }
-.cmap-load-state { position: absolute; inset: 0; padding: 24px 24px 85px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 16px; color: var(--cmap-text); text-align: center; cursor: default; }
-.cmap-load-state strong { font: 500 15px/1.6 system-ui, sans-serif; }
-.cmap-load-state p { margin: 5px 0 0; max-width: 280px; color: var(--cmap-muted); font: 13px/1.7 system-ui, sans-serif; }
+.cmap-load-state {
+  position: absolute; inset: 0; z-index: 4; pointer-events: none; padding: 24px 24px 85px;
+  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 16px;
+  color: var(--cmap-text); text-align: center; font: 500 14px/1.5 var(--cmap-ui-font);
+}
+.cmap-load-state--compact {
+  inset: auto auto 16px 16px; flex-direction: row; gap: 8px; padding: 6px 12px; border-radius: 24px;
+  background: var(--cmap-surface); border: 1px solid var(--cmap-border); font-size: 12px;
+}
+.cmap-load-state--compact .cmap-spinner { width: 11px; height: 11px; }
+.cmap-load-state--compact .cmap-state-icon { display: none; }
+.cmap-load-state .cmap-retry { pointer-events: auto; }
+.cmap-load-state--compact:has(.cmap-retry) { padding: 3px 3px 3px 14px; }
+@container (max-width: 560px) {
+  .cmap-load-state--compact { inset: auto auto 74px 8px; }
+}
 .cmap-spinner { width: 22px; height: 22px; border: 2px solid var(--cmap-border); border-top-color: var(--cmap-text); border-radius: 50%; animation: cmap-spin .8s linear infinite; }
 .cmap-state-icon { display: grid; place-items: center; width: 32px; height: 32px; border-radius: 50%; background: var(--cmap-hover); color: var(--cmap-muted); font: 500 20px/1 system-ui, sans-serif; }
 .cmap-retry { width: auto; min-height: 36px; gap: 7px; padding: 0 16px; background: var(--cmap-text); color: var(--cmap-surface); font: 500 13px/1.5 var(--cmap-ui-font); }

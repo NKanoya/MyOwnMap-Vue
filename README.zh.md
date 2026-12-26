@@ -117,6 +117,8 @@ const annotations = [
 |------|------|--------|------|
 | `imageSrc` | `String` | *(必填)* | 底图图片地址。 |
 | `imageAlt` | `String` | `'map'` | 图片的替代文本。 |
+| `imageWidth`、`imageHeight` | `Number` | 未设置 | 原图的像素宽高。两项都提供后即可提前初始化视图。 |
+| `previewSrc` | `String` | 未设置 | 可选的低清预览图地址，需与原图范围和宽高比一致。 |
 | `width` | `String` | `'100%'` | 任意 CSS 长度 —— 组件宽度。 |
 | `height` | `String` | `'600px'` | 任意 CSS 长度 —— 组件高度。 |
 | `origin` | `{ x, y }` | `{ x: 0, y: 0 }` | 映射为用户 `(0,0)` 的图像像素。 |
@@ -139,7 +141,22 @@ const annotations = [
 
 工具栏显示相对底图原始像素的缩放百分比，100% 表示 1 个底图像素对应 1 个 CSS 像素。**显示全图**让整张图适应容器；**恢复初始视图**重新应用 `initialScale` 与 `initialCenter`，未指定时显示全图。倍率到达边界时，对应缩放按钮禁用。
 
-底图加载时显示等待状态；加载失败时显示概述和重试入口。浏览器不会提供具体的网络错误原因，因此提示不会推断为某一种故障。图片就绪前禁用地图操作，成功加载后发出 `ready`。
+使用大图时，建议传入原图的像素宽高，并按需提供一张小预览图。
+
+```vue
+<MyOwnMap
+  imageSrc="/maps/test.png"
+  :imageWidth="4608"
+  :imageHeight="4608"
+  previewSrc="/maps/test.preview.webp"
+  :initialScale="1"
+  :initialCenter="{ x: 2304, y: 2304 }"
+/>
+```
+
+当容器有可测量的宽高，且原图宽高均为有限正数时，组件立即应用初始视图并发出 `view-ready`。此时可拖动、缩放、操作标注和转换坐标。若缺少有效的原图尺寸，预览图仍可按容器大小显示，地图交互则等原图就绪后开放。
+
+预览图与原图并行加载。原图解码完成后在当前视野替换预览图。若传入的尺寸有误，组件会按原图尺寸修正边界，在边界允许的范围内保留中心和倍率。预览图失败不影响原图。原图失败时保留已显示的预览图和已初始化的视图，可原地重试。切换 `imageSrc` 后重新初始化视图。
 
 ### 标注交互与选择
 
@@ -266,7 +283,8 @@ const annotations = [
 | `view-change` | `{ scale, offsetX, offsetY, visibleUserRect }` | 每次平移 / 缩放都会触发。`visibleUserRect` 是当前可见的用户坐标矩形 `{ x, y, w, h }` —— 如果你要动态计算自己的标注很有用。 |
 | `annotation-click` | `annotation` 对象 | 点击或键盘激活可交互标注。 |
 | `annotation-hover` | `(annotation, mouseEvent)` | 鼠标进入可交互标注。 |
-| `ready` | 无 | 每次底图成功加载并初始化，包括重试。 |
+| `view-ready` | 无 | 当前底图的视图首次初始化完成。需要容器宽高非零，可早于 `ready` 触发。 |
+| `ready` | 无 | 每次原图成功解码后触发，包括重试。 |
 | `error` | `{ imageSrc }` | 底图加载或解码失败。 |
 | `update:selectedAnnotationId` | `string \| number \| null` | 选择变化，供 `v-model:selectedAnnotationId` 使用。 |
 
@@ -308,6 +326,12 @@ npm pack --dry-run  # 重新构建并检查 npm 包，不发布
 ```
 
 `src/App.vue` 使用原来的 `public/maps/test.png` 本地测试图，保留原标注的文字、坐标、显示阈值、样式组和图标解析器。底图已被 git 忽略；如果本地没有该文件，可通过“选择本地底图”加载图片。演示页提供控件主题、点击反馈和加载失败测试，点击“恢复原测试底图”返回原图片。控件主题不改变底图与标注配色。演示中仅 Garden 明确配置 `onClick`，其余标注仅展示。通过开发服务器打开 `/tests/browser-smoke.html` 可运行 DOM 与指针事件回归检查；该检查使用合成事件，不等同于真机触屏测试。
+
+Vite 启动时会读取本地测试 PNG 的宽高。要测试渐进加载，可在同一目录放入对应的 `test.preview.webp`，然后重启 Vite。早于原图修改时间的预览图会被忽略。可使用 ImageMagick 生成预览图。
+
+```sh
+magick public/maps/test.png -resize "384x384>" -strip -quality 80 public/maps/test.preview.webp
+```
 
 npm 采用发布文件白名单，演示页、测试、`public/` 底图和开发工具都不进入 npm 包。`prepack` 在打包和发布前重新构建，只发布组件库 JavaScript、CSS、类型声明、文档和许可证，Vue 由宿主提供。
 
