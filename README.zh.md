@@ -101,6 +101,14 @@ const annotations = [
 
 ## Props
 
+### 离线生成切片
+
+```sh
+npm run tiles -- --input ./test.png --output ./public/maps/test
+```
+
+工具生成多级无损 WebP 切片、预览图和 `manifest.json`，默认切片大小为 512px，也支持 PNG。详见 [离线切片工具](./docs/tiles.md)。当前组件暂未接入切片渲染。
+
 ### 取坐标模式
 
 只有设置 `:debug="true"` 后，工具栏才会显示 **取坐标** 按钮。点击按钮进入取坐标模式，按钮高亮，光标变为十字。再次点击、按 Esc 或关闭 `debug` 都会退出取坐标模式。光标的实时坐标读数由 `showCoordinate` 单独控制。

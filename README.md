@@ -134,6 +134,30 @@ from the origin" on the underlying image.
 | `theme` | `"light" \| "dark" \| "auto"` | `"light"` | Control theme; image colors stay unchanged. |
 | `selectedAnnotationId` | `string \| number \| null` | `undefined` | Controlled selection; omit for internal state. |
 
+### Offline tile generation
+
+```sh
+npm run tiles -- --input ./test.png --output ./public/maps/test
+npm run tiles -- --help
+```
+
+Run this from the repository after installing development dependencies. The tool
+generates a multi-resolution pyramid, a preview and a versioned manifest.
+Defaults are 512px tiles, lossless WebP and nearest-neighbour resizing. Use
+`--format png` for PNG or `--kernel lanczos3` for smooth images. The output
+directory must be new. Existing files are preserved.
+
+Tile URLs are relative to the manifest. Level 0 fits in one tile and the highest
+level retains the EXIF-oriented original resolution. Each level records its exact
+dimensions, row/column counts and `scaleX`/`scaleY` for coordinate conversion.
+Edge tiles keep their actual size without padding. Both formats preserve alpha.
+The tool holds one decoded level at a time and rejects animated/multi-page input.
+Sharp is a development dependency and is excluded from the component runtime.
+
+See the [manifest and tool reference (Chinese)](./docs/tiles.md).
+The component does not yet render tile sources. The preview can already be used
+with `previewSrc` and the original dimensions alongside `imageSrc`.
+
 ### Coordinate picking
 
 Set `:debug="true"` to show the **取坐标** (Pick coordinates) toolbar button. Click it to enter picker mode. The button highlights and the cursor becomes a crosshair. The live cursor readout is controlled separately by `showCoordinate`.
