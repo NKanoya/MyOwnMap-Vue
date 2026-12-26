@@ -125,6 +125,16 @@ try {
   debug.value = true
   await tick()
   check(picker()?.getAttribute('aria-pressed') === 'false', 're-enabling debug leaves the picker inactive')
+  picker().click()
+  await waitFor(() => container.querySelector('button[aria-label="退出取坐标"]'))
+  container.querySelector('button[aria-label="退出取坐标"]').click()
+  await tick()
+  check(picker().getAttribute('aria-pressed') === 'false' && writes.length === 2, 'the exit button ends picking without copying')
+  picker().click()
+  await tick()
+  window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }))
+  await tick()
+  check(picker().getAttribute('aria-pressed') === 'false', 'Escape still exits picker mode')
   output.dataset.result = 'passed'
   output.textContent = `${lines.join('\n')}\n\n${lines.length} browser checks passed.`
 } catch (error) {

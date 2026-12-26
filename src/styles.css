@@ -2,13 +2,13 @@
 .cmap-root {
   --cmap-bg: #f4f4f4;
   --cmap-surface: #fff;
-  --cmap-text: #292929;
-  --cmap-muted: #777;
+  --cmap-text: #202020;
+  --cmap-muted: #696969;
   --cmap-border: #e5e5e5;
   --cmap-hover: #f0f0f0;
   --cmap-active: #e7e7e7;
-  --cmap-accent: #2563eb;
-  --cmap-accent-soft: #edf3ff;
+  --cmap-accent: #181818;
+  --cmap-accent-soft: #fff;
   --cmap-danger: #b45309;
   --cmap-success: #16835c;
   --cmap-inverse-bg: #252525;
@@ -16,7 +16,8 @@
   --cmap-icon-bg: #fff;
   --cmap-icon-color: #1a1a1a;
   --cmap-radius: 14px;
-  --cmap-control-size: 36px;
+  --cmap-control-size: 32px;
+  --cmap-ui-font: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei UI", system-ui, sans-serif;
   display: flex;
   flex-direction: column;
   min-width: 0;
@@ -32,8 +33,8 @@
   --cmap-border: #424242;
   --cmap-hover: #3d3d3d;
   --cmap-active: #484848;
-  --cmap-accent: #8ab4ff;
-  --cmap-accent-soft: #293b56;
+  --cmap-accent: #f5f5f5;
+  --cmap-accent-soft: #202020;
   --cmap-danger: #fbbf77;
   --cmap-success: #6ed4aa;
   --cmap-inverse-bg: #ececec;
@@ -44,7 +45,7 @@
   .cmap-root[data-theme='auto'] {
     --cmap-bg: #212121; --cmap-surface: #303030; --cmap-text: #ececec;
     --cmap-muted: #aaa; --cmap-border: #424242; --cmap-hover: #3d3d3d;
-    --cmap-active: #484848; --cmap-accent: #8ab4ff; --cmap-accent-soft: #293b56;
+    --cmap-active: #484848; --cmap-accent: #f5f5f5; --cmap-accent-soft: #202020;
     --cmap-danger: #fbbf77; --cmap-success: #6ed4aa;
     --cmap-inverse-bg: #ececec; --cmap-inverse-text: #212121; color-scheme: dark;
   }
@@ -61,55 +62,63 @@
 .cmap-image { display: block; pointer-events: none; image-rendering: pixelated; image-rendering: crisp-edges; }
 .cmap-image--smooth { image-rendering: auto; }
 
-/* Compact, shadow-free toolbar. Wrappers keep disabled-button hints readable. */
+/* Keep the controls independent of the host's button and map label fonts. */
 .cmap-controls {
-  position: absolute; right: 14px; bottom: 14px; z-index: 5;
-  display: flex; align-items: center; gap: 2px; max-width: calc(100% - 28px);
-  padding: 5px; border: 1px solid var(--cmap-border); border-radius: 13px;
-  background: var(--cmap-surface); color: var(--cmap-text);
+  position: absolute; right: 16px; bottom: 16px; z-index: 5;
+  display: flex; align-items: center; gap: 2px; box-sizing: border-box;
+  padding: 4px; border: 1px solid var(--cmap-border); border-radius: 999px;
+  background: var(--cmap-surface); color: var(--cmap-text); cursor: default;
+  font: 500 13px/1 var(--cmap-ui-font);
 }
-.cmap-btn {
+.cmap-btn, .cmap-retry {
   display: inline-flex; align-items: center; justify-content: center; flex: none;
   width: var(--cmap-control-size); height: var(--cmap-control-size); box-sizing: border-box;
-  padding: 0; border: 0; border-radius: 8px; background: transparent;
-  color: var(--cmap-text); font: inherit; font-size: 13px; cursor: pointer;
-  transition: background .15s ease, color .15s ease, transform .12s ease;
+  appearance: none; margin: 0; padding: 0; border: 0; border-radius: 999px;
+  background: transparent; color: var(--cmap-text); box-shadow: none;
+  font: inherit; cursor: pointer; -webkit-tap-highlight-color: transparent;
+  transition: background-color .14s, color .14s, transform .12s ease;
 }
-.cmap-btn svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
-@media (hover: hover) { .cmap-btn:not(:disabled):hover { background: var(--cmap-hover); } }
-.cmap-btn:not(:disabled):active { background: var(--cmap-active); transform: scale(.94); }
-.cmap-btn:focus-visible, .cmap-retry:focus-visible { outline: 2px solid var(--cmap-accent); outline-offset: 2px; }
-.cmap-btn:disabled { color: var(--cmap-muted); opacity: .4; cursor: default; }
-.cmap-btn--picker { width: auto; gap: 7px; padding: 0 10px; white-space: nowrap; }
-.cmap-btn.cmap-btn--selected { background: var(--cmap-accent-soft); color: var(--cmap-accent); }
-.cmap-divider { height: 18px; width: 1px; margin: 0 4px; background: var(--cmap-border); flex: none; }
-.cmap-scale { min-width: 56px; text-align: center; font: 12px/1 ui-monospace, Consolas, monospace; font-variant-numeric: tabular-nums; }
+.cmap-btn svg, .cmap-retry svg, .cmap-status-icon {
+  width: 18px; height: 18px; flex: none; fill: none; stroke: currentColor;
+  stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round;
+}
+@media (hover: hover) { .cmap-btn:where(:enabled):hover { background: var(--cmap-hover); } }
+.cmap-btn:where(:enabled):active { background: var(--cmap-active); transform: scale(.93); }
+.cmap-btn:focus-visible, .cmap-retry:focus-visible { outline: 2px solid var(--cmap-accent); outline-offset: 1px; }
+.cmap-btn:disabled { color: var(--cmap-muted); opacity: .48; cursor: default; }
+.cmap-btn.cmap-btn--selected { background: var(--cmap-accent); color: var(--cmap-accent-soft); }
+.cmap-divider { height: 16px; width: 1px; margin: 0 4px; background: var(--cmap-border); flex: none; }
+.cmap-scale { min-width: 50px; text-align: center; font: inherit; font-variant-numeric: tabular-nums; }
 .cmap-control { position: relative; display: inline-flex; }
 .cmap-control::after {
   content: attr(data-tooltip); position: absolute; bottom: calc(100% + 13px); left: 50%; transform: translate(-50%, 3px);
-  padding: 7px 10px; border-radius: 7px; background: var(--cmap-inverse-bg); color: var(--cmap-inverse-text);
-  font: 12px/1.4 system-ui, sans-serif; white-space: nowrap; pointer-events: none; opacity: 0;
+  padding: 6px 10px; border-radius: 8px; background: var(--cmap-inverse-bg); color: var(--cmap-inverse-text);
+  font: 500 12px/1.4 var(--cmap-ui-font); white-space: nowrap; pointer-events: none; opacity: 0;
   transition: opacity .15s ease, transform .15s ease; transition-delay: 0s;
 }
 .cmap-control:last-child::after { left: auto; right: -4px; transform: translateY(3px); }
-.cmap-control:focus-within::after { opacity: 1; transform: translate(-50%, 0); }
-.cmap-control:last-child:focus-within::after { transform: translateY(0); }
+.cmap-control:has(:focus-visible)::after { opacity: 1; transform: translate(-50%, 0); }
+.cmap-control:last-child:has(:focus-visible)::after { transform: translateY(0); }
 @media (hover: hover) {
   .cmap-control:hover::after { opacity: 1; transform: translate(-50%, 0); transition-delay: .3s; }
   .cmap-control:last-child:hover::after { transform: translateY(0); }
 }
 
-.cmap-topline { position: absolute; top: 14px; left: 14px; right: 14px; z-index: 6; pointer-events: none; display: flex; align-items: flex-start; }
+.cmap-topline { position: absolute; inset: 16px 16px auto; z-index: 6; pointer-events: none; display: flex; align-items: flex-start; }
 .cmap-picker-status, .cmap-selection, .cmap-coordinate {
-  box-sizing: border-box; max-width: 100%; border-radius: 10px;
-  background: var(--cmap-surface); color: var(--cmap-text); font: 12px/1.6 system-ui, sans-serif;
+  box-sizing: border-box; max-width: 100%; border: 1px solid var(--cmap-border); border-radius: 20px;
+  background: var(--cmap-surface); color: var(--cmap-text); font: 500 13px/1.5 var(--cmap-ui-font);
+  font-variant-numeric: tabular-nums;
 }
-.cmap-picker-status { display: flex; align-items: flex-start; gap: 9px; padding: 10px 13px; pointer-events: auto; cursor: default; overflow-wrap: anywhere; }
-.cmap-status-dot { width: 6px; height: 6px; margin-top: 7px; border-radius: 50%; background: var(--cmap-accent); flex: none; }
-.cmap-picker-status[data-status='success'] .cmap-status-dot { background: var(--cmap-success); }
-.cmap-picker-status[data-status='error'] { color: var(--cmap-danger); }
-.cmap-picker-status[data-status='error'] .cmap-status-dot { background: currentColor; }
-.cmap-picker-status[data-status='pending'] .cmap-status-dot { animation: cmap-pulse 1s ease-in-out infinite alternate; }
+.cmap-picker-status { display: flex; align-items: center; gap: 8px; padding: 6px 9px 6px 13px; pointer-events: auto; cursor: default; }
+.cmap-picker-message { min-width: 0; overflow-wrap: anywhere; }
+.cmap-pan-hint { margin-left: 10px; color: var(--cmap-muted); font-weight: 400; }
+.cmap-btn--exit { width: 34px; height: 24px; margin-left: 4px; background: var(--cmap-bg); color: var(--cmap-muted); border-radius: 7px; }
+.cmap-btn--exit kbd { font: 500 12px/1 var(--cmap-ui-font); }
+.cmap-btn--exit svg { display: none; }
+.cmap-picker-status[data-status='success'] .cmap-status-icon { color: var(--cmap-success); }
+.cmap-picker-status[data-status='error'] { color: var(--cmap-danger); padding-block: 10px; }
+.cmap-picker-status[data-status='pending'] .cmap-status-icon { animation: cmap-pulse 1s ease-in-out infinite alternate; }
 .cmap-picker-fallback { display: block; box-sizing: border-box; width: 100%; margin-top: 6px; padding: 6px 8px; border: 1px solid var(--cmap-border); border-radius: 6px; background: var(--cmap-bg); color: var(--cmap-text); font: 12px/1.5 ui-monospace, Consolas, monospace; user-select: text; cursor: text; }
 .cmap-selection { display: flex; gap: 16px; align-items: center; padding: 9px 8px 9px 13px; pointer-events: auto; cursor: default; }
 .cmap-selection > div { min-width: 0; }
@@ -117,16 +126,15 @@
 .cmap-selection span { display: flex; align-items: center; gap: 8px; color: var(--cmap-muted); font-variant-numeric: tabular-nums; }
 .cmap-selection i, .cmap-coordinate i { width: 1px; height: 11px; background: var(--cmap-border); }
 .cmap-btn--close { width: 30px; height: 30px; color: var(--cmap-muted); }
-.cmap-coordinate { display: flex; align-items: center; gap: 10px; padding: 8px 12px; color: var(--cmap-muted); font-family: ui-monospace, Consolas, monospace; font-variant-numeric: tabular-nums; }
+.cmap-coordinate { display: flex; align-items: center; gap: 12px; padding: 7px 14px; color: var(--cmap-muted); }
 .cmap-coordinate b { margin-left: 4px; color: var(--cmap-text); font-weight: 500; }
-.cmap-picker-hint { position: absolute; z-index: 7; padding: 6px 9px; border-radius: 7px; background: var(--cmap-inverse-bg); color: var(--cmap-inverse-text); font: 12px/1.5 system-ui, sans-serif; white-space: nowrap; pointer-events: none; }
-.cmap-notice { position: absolute; bottom: 78px; left: 50%; transform: translateX(-50%); z-index: 6; padding: 8px 13px; border-radius: 9px; background: var(--cmap-inverse-bg); color: var(--cmap-inverse-text); font: 12px/1.5 system-ui, sans-serif; white-space: nowrap; pointer-events: none; }
+.cmap-notice { position: absolute; bottom: 78px; left: 50%; transform: translateX(-50%); z-index: 6; padding: 8px 14px; border-radius: 999px; background: var(--cmap-inverse-bg); color: var(--cmap-inverse-text); font: 13px/1.5 var(--cmap-ui-font); white-space: nowrap; pointer-events: none; }
 .cmap-load-state { position: absolute; inset: 0; padding: 24px 24px 85px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 16px; color: var(--cmap-text); text-align: center; cursor: default; }
 .cmap-load-state strong { font: 500 15px/1.6 system-ui, sans-serif; }
 .cmap-load-state p { margin: 5px 0 0; max-width: 280px; color: var(--cmap-muted); font: 13px/1.7 system-ui, sans-serif; }
 .cmap-spinner { width: 22px; height: 22px; border: 2px solid var(--cmap-border); border-top-color: var(--cmap-text); border-radius: 50%; animation: cmap-spin .8s linear infinite; }
 .cmap-state-icon { display: grid; place-items: center; width: 32px; height: 32px; border-radius: 50%; background: var(--cmap-hover); color: var(--cmap-muted); font: 500 20px/1 system-ui, sans-serif; }
-.cmap-retry { display: inline-flex; align-items: center; gap: 15px; padding: 9px 14px; border: 0; border-radius: 9px; background: var(--cmap-text); color: var(--cmap-surface); font: 13px/1.5 system-ui, sans-serif; cursor: pointer; }
+.cmap-retry { width: auto; min-height: 36px; gap: 7px; padding: 0 16px; background: var(--cmap-text); color: var(--cmap-surface); font: 500 13px/1.5 var(--cmap-ui-font); }
 .cmap-retry:hover { opacity: .85; }
 
 /* Keep label feedback on the text and icon, without a surrounding shape. */
@@ -155,21 +163,27 @@
 .cmap-touch-help { display: none; }
 @media (pointer: coarse) {
   .cmap-root { --cmap-control-size: 44px; }
-  .cmap-btn--picker { min-width: var(--cmap-control-size); }
-  .cmap-btn--close { width: 44px; height: 44px; }
+  .cmap-picker-status { border-radius: 24px; padding: 1px 1px 1px 14px; }
+  .cmap-btn--close, .cmap-btn--exit { width: 44px; height: 44px; }
+  .cmap-btn--exit { background: transparent; border-radius: 50%; margin: 0; }
+  .cmap-btn--exit kbd { display: none; }
+  .cmap-btn--exit svg { display: block; }
   .cmap-touch-help { display: block; position: absolute; top: 14px; left: 14px; z-index: 4; padding: 9px 12px; border-radius: 9px; color: var(--cmap-text); background: var(--cmap-surface); font: 12px/1.7 system-ui, sans-serif; pointer-events: none; }
   .cmap-touch-help span { display: block; color: var(--cmap-muted); font-size: 11px; }
   /* Invisible hit area: the annotation itself retains its original size. */
   .cmap-label--interactive::before { content: ''; position: absolute; left: 50%; top: 50%; width: max(calc(100% + 16px), 44px); height: max(calc(100% + 16px), 44px); transform: translate(-50%, -50%); }
 }
-@media (hover: none) { .cmap-picker-hint, .cmap-control::after { display: none; } }
+@media (hover: none) { .cmap-control::after { display: none; } }
 @container (max-width: 400px) {
-  .cmap-controls { right: 8px; bottom: 8px; max-width: calc(100% - 16px); gap: 0; padding: 2px; }
-  .cmap-btn--picker { padding: 0 7px; }
-  .cmap-btn--picker > span { display: none; }
+  .cmap-controls { right: 8px; bottom: 8px; gap: 0; padding: 2px; }
+  .cmap-control:first-child::after { left: 0; translate: 50% 0; }
   .cmap-divider { margin: 0 1px; }
-  .cmap-scale { min-width: 42px; font-size: 11px; }
+  .cmap-scale { min-width: 46px; font-size: 12px; }
   .cmap-topline { top: 8px; left: 8px; right: 8px; }
+}
+@container (max-width: 295px) {
+  .cmap-pan-hint, .cmap-divider { display: none; }
+  .cmap-controls { flex-wrap: wrap; justify-content: center; max-width: calc(100% - 16px); border-radius: 24px; }
 }
 @media (prefers-reduced-motion: reduce) {
   .cmap-root *, .cmap-root *::before, .cmap-root *::after { animation: none !important; transition: none !important; }

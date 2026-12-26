@@ -133,7 +133,6 @@ function selectAnnotation(id) {
 const pan = ref(null)
 const canPickCoordinates = computed(() => props.debug === true)
 const pickingCoordinates = ref(false)
-const pickerPointer = ref(null)
 const copyFeedback = ref(null)
 const hasUsedTouch = ref(false)
 let feedbackTimer = null
@@ -144,18 +143,13 @@ const pickerMessage = computed(() => {
   if (copyFeedback.value?.status === 'success') return `已复制：${copyFeedback.value.text}`
   if (copyFeedback.value?.status === 'error') return '复制失败，请手动复制下方坐标'
   if (copyFeedback.value?.status === 'pending') return '正在复制坐标…'
-  return '取坐标中 · 点击复制，拖动平移 · Esc 退出'
+  return '点击复制坐标'
 })
-const pickerHintStyle = computed(() => ({
-  left: `${Math.max(8, Math.min(pickerPointer.value?.x + 16 || 8, state.containerW - 124))}px`,
-  top: `${Math.max(8, Math.min(pickerPointer.value?.y + 20 || 8, state.containerH - 40))}px`,
-}))
 
 function setCoordinatePicking(active) {
   if (active && (!canPickCoordinates.value || loadState.value !== 'ready')) return
   cancelPan()
   pickingCoordinates.value = active
-  pickerPointer.value = null
   copyFeedback.value = null
   copyRequest++
   clearTimeout(feedbackTimer)
@@ -408,19 +402,16 @@ function onPointerMoveContainer(e) {
     onPointerLeaveContainer()
     return
   }
-  const rect = containerRef.value.getBoundingClientRect()
-  pickerPointer.value = pickingCoordinates.value && e.pointerType !== 'touch'
-    ? { x: e.clientX - rect.left, y: e.clientY - rect.top } : null
   if (!props.showCoordinate) {
     if (pointerUser.value) pointerUser.value = null
     return
   }
+  const rect = containerRef.value.getBoundingClientRect()
   const pt = screenToUser(e.clientX - rect.left, e.clientY - rect.top)
   pointerUser.value = pt
 }
 function onPointerLeaveContainer() {
   pointerUser.value = null
-  pickerPointer.value = null
 }
 
 // ---- wheel zoom (anchor at cursor) ----
@@ -559,7 +550,9 @@ defineExpose({
         <template v-else>
           <span class="cmap-state-icon" aria-hidden="true">!</span>
           <div role="alert"><strong>地图加载失败</strong><p>图片可能无法访问或格式不受支持，请检查后重试。</p></div>
-          <button type="button" class="cmap-retry" @click="retryImage">重新加载 <span aria-hidden="true">↻</span></button>
+          <button type="button" class="cmap-retry" @click="retryImage">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 10a8 8 0 1 0-1 6M20 4v6h-6" /></svg>重新加载
+          </button>
         </template>
       </div>
 
@@ -570,11 +563,22 @@ defineExpose({
         <Transition name="cmap-feedback" mode="out-in">
           <div v-if="pickingCoordinates" key="picker" class="cmap-picker-status" :data-status="copyFeedback?.status"
             data-map-ui @pointerdown.stop @click.stop @wheel.stop @contextmenu.stop>
-            <span class="cmap-status-dot" aria-hidden="true" />
-            <div><span role="status" aria-live="polite" aria-atomic="true">{{ pickerMessage }}</span>
+            <svg class="cmap-status-icon" viewBox="0 0 24 24" aria-hidden="true">
+              <path v-if="copyFeedback?.status === 'success'" d="m5 12 4.5 4.5L19 7" />
+              <path v-else-if="copyFeedback?.status === 'error'" d="M12 8v5m0 3v.1M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0" />
+              <path v-else d="M4.5 4.5 20 11l-6.5 2.5L11 20z" />
+            </svg>
+            <div class="cmap-picker-message">
+              <span role="status" aria-live="polite" aria-atomic="true">{{ pickerMessage }}</span>
+              <span v-if="!copyFeedback" class="cmap-pan-hint">拖动平移</span>
               <input v-if="copyFeedback?.status === 'error'" class="cmap-picker-fallback" :value="copyFeedback.text"
                 readonly aria-label="待复制的地图坐标" @focus="$event.target.select()" @click="$event.target.select()" />
             </div>
+            <button class="cmap-btn cmap-btn--exit" type="button" aria-label="退出取坐标" aria-keyshortcuts="Escape"
+              title="退出取坐标 (Esc)" @click="setCoordinatePicking(false)">
+              <kbd>Esc</kbd>
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18" /></svg>
+            </button>
           </div>
           <div v-else-if="selectedAnnotation" key="selection" class="cmap-selection" data-map-ui
             @pointerdown.stop @click.stop @wheel.stop @contextmenu.stop>
@@ -589,7 +593,6 @@ defineExpose({
           </div>
         </Transition>
       </div>
-      <div v-if="pickingCoordinates && pickerPointer && !pan?.moved" class="cmap-picker-hint" :style="pickerHintStyle" aria-hidden="true">点击复制坐标</div>
       <Transition name="cmap-feedback"><div v-if="notice" class="cmap-notice" role="status">{{ notice }}</div></Transition>
 
       <div class="cmap-controls" role="group" aria-label="地图工具" data-map-ui
@@ -598,7 +601,10 @@ defineExpose({
           <span class="cmap-control" :data-tooltip="pickingCoordinates ? '退出取坐标 · Esc' : '取坐标'">
             <button type="button" class="cmap-btn cmap-btn--picker" :class="{ 'cmap-btn--selected': pickingCoordinates }"
               :aria-pressed="pickingCoordinates" aria-label="取坐标" :disabled="loadState !== 'ready'" @click="setCoordinatePicking(!pickingCoordinates)">
-              <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="6" /><path d="M12 2v5m0 10v5M2 12h5m10 0h5" /></svg><span>取坐标</span>
+              <svg viewBox="0 0 24 24" aria-hidden="true">
+                <circle cx="12" cy="12" r="7.5" /><circle cx="12" cy="12" r="1.75" fill="currentColor" stroke="none" />
+                <path d="M12 2v4m0 12v4M2 12h4m12 0h4" />
+              </svg>
             </button>
           </span>
           <span class="cmap-divider" aria-hidden="true" />
@@ -612,10 +618,12 @@ defineExpose({
         </span>
         <span class="cmap-divider" aria-hidden="true" />
         <span class="cmap-control" data-tooltip="显示全图">
-          <button type="button" class="cmap-btn" aria-label="显示全图" :disabled="loadState !== 'ready'" @click="fitView"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 3H3v5m13-5h5v5M3 16v5h5m13-5v5h-5" /></svg></button>
+          <button type="button" class="cmap-btn" aria-label="显示全图" :disabled="loadState !== 'ready'" @click="fitView">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 4H5a2 2 0 0 0-2 2v2m13-4h3a2 2 0 0 1 2 2v2M3 16v2a2 2 0 0 0 2 2h3m8 0h3a2 2 0 0 0 2-2v-2" /><rect x="7" y="9" width="10" height="6" rx="1" /></svg>
+          </button>
         </span>
         <span class="cmap-control" data-tooltip="恢复初始视图">
-          <button type="button" class="cmap-btn" aria-label="恢复初始视图" :disabled="loadState !== 'ready'" @click="resetView"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 10a9 9 0 1 1 2.3 8M3 4v6h6" /></svg></button>
+          <button type="button" class="cmap-btn" aria-label="恢复初始视图" :disabled="loadState !== 'ready'" @click="resetView"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 10a8 8 0 1 1 1 6M4 4v6h6" /></svg></button>
         </span>
       </div>
     </div>
