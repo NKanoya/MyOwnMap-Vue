@@ -4,6 +4,14 @@
 [![license](https://img.shields.io/npm/l/@nkanoya/my-own-map-vue)](./LICENSE)
 [![downloads](https://img.shields.io/npm/dm/@nkanoya/my-own-map-vue)](https://www.npmjs.com/package/@nkanoya/my-own-map-vue)
 
+## v0.2.0
+
+- **升级注意**：标注需要配置 `url` 或 `onClick` 才能交互。仅监听 `annotation-click` 不会启用标注点击。
+- 取坐标按钮仅在 `debug` 为真时显示。进入取坐标模式后，单击复制坐标，右键额外复制倍率。
+- 新增 `imageWidth`、`imageHeight` 和 `previewSrc`，支持提前定位与渐进加载。视图可交互时触发 `view-ready`，原图解码成功后触发 `ready`。
+- 支持双指缩放、双击放大和单手缩放，新增控件主题、标注选择、全图适配与加载重试。
+- 更新 TypeScript 声明、样式导出及中英文文档。
+
 ## v0.1.13 (正式)
 
 - `annotations` 现在同时支持平铺数组 `[{...}, {...}]` 和嵌套数组 `[[...], [...]]`（一次 flatMap 遍历，无深拷贝）。
