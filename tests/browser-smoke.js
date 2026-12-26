@@ -1,4 +1,4 @@
-import { createApp, h, nextTick } from 'vue'
+import { createApp, h, nextTick, ref } from 'vue'
 import MyOwnMap from '../src/components/MyOwnMap.vue'
 import '../src/styles.css'
 
@@ -18,12 +18,13 @@ const ready = new Promise(resolve => { loaded = resolve })
 let callbacks = 0
 let emitted = 0
 const writes = []
+const debug = ref()
 Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { async writeText(text) { writes.push(text) } } })
 const imageSrc = `data:image/svg+xml,${encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="2000" height="1500"/>')}`
 createApp({
   render: () => h(MyOwnMap, {
     ref: value => { map = value }, imageSrc, width: '800px', height: '500px',
-    origin: { x: 1000, y: 750 }, initialScale: 1,
+    origin: { x: 1000, y: 750 }, initialScale: 1, debug: debug.value,
     annotations: [
       { id: 1, x: -120, y: -100, text: 'Plain' },
       { id: 2, x: 0, y: 0, text: 'Callback', onClick() { callbacks++ } },
@@ -40,12 +41,23 @@ const plain = document.querySelector('.cmap-label:nth-child(1)')
 const callback = document.querySelector('.cmap-label:nth-child(2)')
 const link = document.querySelector('.cmap-label:nth-child(3)')
 const click = target => target.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, detail: 1 }))
+const picker = () => container.querySelector('.cmap-btn--picker')
+const contextMenu = () => {
+  const r = container.getBoundingClientRect()
+  return container.dispatchEvent(new MouseEvent('contextmenu', {
+    bubbles: true, cancelable: true, button: 2, clientX: r.left + 400, clientY: r.top + 250,
+  }))
+}
 const fire = (target, type, id, x, y, pointerType = 'touch') => {
   const r = container.getBoundingClientRect()
   target.dispatchEvent(new PointerEvent(type, { bubbles: true, cancelable: true, pointerId: id, pointerType,
     clientX: r.left + x, clientY: r.top + y, button: 0, isPrimary: id === 1 }))
 }
 try {
+  check(!picker(), 'the picker is hidden by default')
+  debug.value = false
+  await tick()
+  check(!picker() && contextMenu() && writes.length === 0, 'debug=false hides the picker and preserves the context menu')
   check(plain.tagName === 'SPAN' && getComputedStyle(plain).pointerEvents === 'none', 'plain label has no action even with parent event listener')
   check(callback.tagName === 'BUTTON' && link.tagName === 'A', 'callbacks use buttons and URLs use native links')
   click(plain)
@@ -79,7 +91,10 @@ try {
   link.click()
   await tick()
   check(location.hash === '#destination', 'a deliberate URL activation follows its link')
-  document.querySelector('.cmap-btn--picker').click()
+  debug.value = true
+  await tick()
+  check(picker()?.getAttribute('aria-pressed') === 'false' && contextMenu(), 'debug=true offers the picker without activating it')
+  picker().click()
   await tick()
   const scale = map.getScale()
   fire(container, 'pointerdown', 1, 300, 250)
@@ -97,6 +112,19 @@ try {
   const beforePick = callbacks
   click(callback)
   check(callbacks === beforePick, 'picker mode suppresses label actions')
+  check(!contextMenu() && writes.length === 2 && writes[1].endsWith(`visible: ${map.getScale().toFixed(2)}`), 'right-click in picker mode copies the scale')
+  debug.value = false
+  await tick()
+  check(!picker() && !container.classList.contains('cmap-container--picking'), 'turning debug off exits picker mode')
+  await waitFor(() => !container.querySelector('.cmap-picker-status'))
+  fire(container, 'pointerdown', 1, 400, 250)
+  fire(container, 'pointerup', 1, 400, 250)
+  check(contextMenu() && writes.length === 2, 'tap and right-click stop copying when debug is disabled')
+  click(callback)
+  check(callbacks === beforePick + 1, 'label actions resume when debug is disabled')
+  debug.value = true
+  await tick()
+  check(picker()?.getAttribute('aria-pressed') === 'false', 're-enabling debug leaves the picker inactive')
   output.dataset.result = 'passed'
   output.textContent = `${lines.join('\n')}\n\n${lines.length} browser checks passed.`
 } catch (error) {

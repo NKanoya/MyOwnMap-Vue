@@ -108,7 +108,7 @@ onBeforeUnmount(releaseImage)
         <button :aria-pressed="theme === 'dark'" @click="theme = 'dark'">深色</button>
       </div>
     </header>
-    <div class="demo-intro"><div><h1>地图，自由探索。</h1><p>拖动浏览，滚轮缩放。选中一个地点，或取下它的坐标。</p></div>
+    <div class="demo-intro"><div><h1>地图，自由探索。</h1><p>拖动浏览，滚轮缩放。开启调试后可使用工具栏取坐标。</p></div>
       <span class="demo-live" :class="{ 'demo-live--error': imageStatus === 'error' }"><i />{{ imageStatus === 'ready' ? '地图已就绪' : imageStatus === 'error' ? '加载失败' : '正在加载' }}</span>
     </div>
     <div class="demo-workspace">
@@ -133,7 +133,7 @@ onBeforeUnmount(releaseImage)
         </section>
         <section class="demo-group"><h2>交互检查</h2><p>Garden 显式配置了 onClick，点击后在下方显示结果；其他标注仅展示。原标注样式不变。</p>
           <p>触屏：单指移动，双指缩放；双击放大，双击后按住上下滑动可单手缩放。</p>
-          <label class="demo-toggle"><span>右键取坐标附带倍率</span><input v-model="debug" type="checkbox" role="switch" /></label>
+          <label class="demo-toggle"><span>调试模式（允许取坐标）</span><input v-model="debug" type="checkbox" role="switch" /></label>
           <button class="demo-text-button" @click="showError">测试加载失败 <span aria-hidden="true">↗</span></button>
           <div class="demo-event" aria-live="polite"><span>最近点击 <small>{{ clickCount }} 次</small></span><strong>{{ lastClick ? lastClick.text : '等待选择地点' }}</strong><code v-if="lastClick">x {{ lastClick.x }} · y {{ lastClick.y }}</code></div>
         </section>

@@ -81,7 +81,7 @@ const props = defineProps({
   // number of decimals for the coordinate readout
   coordinatePrecision: { type: Number, default: 1 },
 
-  // In coordinate-picker mode, debug also enables right-click copying with scale.
+  // Make coordinate picking available without entering picker mode automatically.
   debug: { type: Boolean, default: false },
   // Theme only affects controls; the base image keeps its original colors.
   theme: { type: String, default: 'light', validator: (v) => ['light', 'dark', 'auto'].includes(v) },
@@ -131,6 +131,7 @@ function selectAnnotation(id) {
   emit('update:selectedAnnotationId', id)
 }
 const pan = ref(null)
+const canPickCoordinates = computed(() => props.debug === true)
 const pickingCoordinates = ref(false)
 const pickerPointer = ref(null)
 const copyFeedback = ref(null)
@@ -151,7 +152,7 @@ const pickerHintStyle = computed(() => ({
 }))
 
 function setCoordinatePicking(active) {
-  if (active && loadState.value !== 'ready') return
+  if (active && (!canPickCoordinates.value || loadState.value !== 'ready')) return
   cancelPan()
   pickingCoordinates.value = active
   pickerPointer.value = null
@@ -307,7 +308,7 @@ function isMapPoint(e) {
 }
 
 async function copyCoordinates(e, withScale = false) {
-  if (!pickingCoordinates.value || !naturalSize.value.w || !isMapPoint(e)) return
+  if (!canPickCoordinates.value || !pickingCoordinates.value || !naturalSize.value.w || !isMapPoint(e)) return
   const rect = containerRef.value.getBoundingClientRect()
   const { ux, uy } = screenToUser(e.clientX - rect.left, e.clientY - rect.top)
   const text = withScale
@@ -329,7 +330,7 @@ async function copyCoordinates(e, withScale = false) {
 }
 
 function onContextMenu(e) {
-  if (pickingCoordinates.value && props.debug && !e.target.closest('[data-map-ui]')) {
+  if (pickingCoordinates.value && !e.target.closest('[data-map-ui]')) {
     e.preventDefault()
     copyCoordinates(e, true)
   }
@@ -408,7 +409,7 @@ function onPointerMoveContainer(e) {
     return
   }
   const rect = containerRef.value.getBoundingClientRect()
-  pickerPointer.value = e.pointerType !== 'touch'
+  pickerPointer.value = pickingCoordinates.value && e.pointerType !== 'touch'
     ? { x: e.clientX - rect.left, y: e.clientY - rect.top } : null
   if (!props.showCoordinate) {
     if (pointerUser.value) pointerUser.value = null
@@ -497,6 +498,9 @@ onBeforeUnmount(() => {
 })
 
 watch(() => props.imageSrc, prepareImage)
+watch(canPickCoordinates, enabled => {
+  if (!enabled && pickingCoordinates.value) setCoordinatePicking(false)
+})
 watch(() => [props.origin.x, props.origin.y, props.boundaryMargin], () => measureAndFit(false))
 watch(() => props.annotations, () => {
   if (selectedId.value != null && !props.annotations.flat().some(a => a.id === selectedId.value && isActionableAnnotation(a))) selectAnnotation(null)
@@ -590,13 +594,15 @@ defineExpose({
 
       <div class="cmap-controls" role="group" aria-label="地图工具" data-map-ui
         @pointerdown.stop @click.stop @wheel.stop @contextmenu.stop>
-        <span class="cmap-control" :data-tooltip="pickingCoordinates ? '退出取坐标 · Esc' : '取坐标'">
-          <button type="button" class="cmap-btn cmap-btn--picker" :class="{ 'cmap-btn--selected': pickingCoordinates }"
-            :aria-pressed="pickingCoordinates" aria-label="取坐标" :disabled="loadState !== 'ready'" @click="setCoordinatePicking(!pickingCoordinates)">
-            <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="6" /><path d="M12 2v5m0 10v5M2 12h5m10 0h5" /></svg><span>取坐标</span>
-          </button>
-        </span>
-        <span class="cmap-divider" aria-hidden="true" />
+        <template v-if="canPickCoordinates">
+          <span class="cmap-control" :data-tooltip="pickingCoordinates ? '退出取坐标 · Esc' : '取坐标'">
+            <button type="button" class="cmap-btn cmap-btn--picker" :class="{ 'cmap-btn--selected': pickingCoordinates }"
+              :aria-pressed="pickingCoordinates" aria-label="取坐标" :disabled="loadState !== 'ready'" @click="setCoordinatePicking(!pickingCoordinates)">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="6" /><path d="M12 2v5m0 10v5M2 12h5m10 0h5" /></svg><span>取坐标</span>
+            </button>
+          </span>
+          <span class="cmap-divider" aria-hidden="true" />
+        </template>
         <span class="cmap-control" :data-tooltip="loadState !== 'ready' ? '地图尚未就绪' : canZoomOut ? '缩小' : '已到最小倍率'">
           <button type="button" class="cmap-btn" aria-label="缩小" :disabled="!canZoomOut" @click="zoomOut"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14" /></svg></button>
         </span>

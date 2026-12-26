@@ -128,13 +128,15 @@ from the origin" on the underlying image.
 | `styles` | `Array<{ fontSize?, fontWeight?, color?, stroke?, textShadow? }>` | `[]` | Per-label style groups. Each annotation points at one via its `style` index; omitted fields and out-of-range / `-1` indices fall back to the component defaults. Independent of `level`. |
 | `showCoordinate` | `Boolean` | `true` | Show the live cursor coordinate readout. |
 | `coordinatePrecision` | `Number` | `1` | Decimal places in the readout. |
-| `debug` | `Boolean` | `false` | While coordinate picking is active, right click also copies `x: %d, y: %d, visible: %.2f` (coords + scale). Does not automatically enable picking. |
+| `debug` | `Boolean` | `false` | Show the coordinate picker button. Turning this off exits picker mode and hides the button. |
 | `theme` | `"light" \| "dark" \| "auto"` | `"light"` | Control theme; image colors stay unchanged. |
 | `selectedAnnotationId` | `string \| number \| null` | `undefined` | Controlled selection; omit for internal state. |
 
 ### Coordinate picking
 
-Use the **取坐标** (Pick coordinates) toolbar button to enter or leave coordinate-picker mode. It starts off, including when `debug` is true. The active button and crosshair indicate the current mode. Click and release to copy `x: <rounded x>, y: <rounded y>` in user coordinates; dragging still pans the map and never copies. Picking stays active after each copy so you can collect several points; press Escape or the button again to exit.
+Set `:debug="true"` to show the **取坐标** (Pick coordinates) toolbar button. Click it to enter picker mode. The button highlights and the cursor becomes a crosshair. The live cursor readout is controlled separately by `showCoordinate`.
+
+Click or tap to copy `x: <rounded x>, y: <rounded y>` in user coordinates. Right-click to include the zoom scale as `visible: %.2f`. Dragging still pans the map without copying. Picking stays active after each copy. Press Escape, click the button again or turn off `debug` to exit.
 
 The map shows copy success and failure. If clipboard access is unavailable or denied, a read-only field lets you select and copy the coordinates manually. Clipboard access normally requires HTTPS or localhost and browser permission. Touch devices show the mode instruction without requiring a hover cursor.
 
