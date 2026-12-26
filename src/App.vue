@@ -1,15 +1,24 @@
 <script setup>
-import { ref, h, defineComponent } from 'vue'
+import { computed, onBeforeUnmount, ref, h, defineComponent } from 'vue'
 import MyOwnMap from './components/MyOwnMap.vue'
 
-// Test image lives in public/maps/ and is git-ignored — swap in your own.
-const imageSrc = '/maps/test.png'
-
-// Origin: some pixel on the image that user-space (0,0) maps to.
+const defaultImage = `${import.meta.env.BASE_URL}maps/test.png`
+const imageSrc = ref(defaultImage)
+const imageName = ref('test.png · 原测试底图')
+const fileInput = ref(null)
+const mapRef = ref(null)
+const theme = ref('light')
+const showLabels = ref(true)
+const pixelated = ref(true)
+const labelBold = ref(true)
+const debug = ref(false)
+const view = ref(null)
+const selectedId = ref(null)
+const lastClick = ref(null)
+const imageStatus = ref('loading')
+const clickCount = ref(0)
+let objectUrl = null
 const origin = { x: 800, y: 500 }
-
-// Style groups (index into the `styles` prop). Independent of `level`.
-// Anything omitted falls back to the component defaults (white, 14px, bold, outlined).
 const styles = [
   {}, // 0: unused
   { fontSize: 20, color: '#fde047' }, // 1: 亮黄大字
@@ -21,7 +30,7 @@ const styles = [
 // Annotations in user coordinates (+x right, +y down, image-pixel units).
 // visible: zoom scale threshold — annotation shows when scale >= value.
 // Negative / unset = always visible. style: index into `styles`, -1 = default.
-const annotations = [
+const originalAnnotations = [
   { id: 1, x: -1200, y: -900,  text: 'Zone North-West',  style: 1, icon: { lucide: 'Home' } },
   { id: 2, x: 0,  y: 0,  text: 'Zone North-East',  style: 1, icon: { lucide: 'MapPin' } },
   { id: 3, x: 0, y: 0,   text: 'Zone\nSouth-West', style: 2, visible: 0.5 },
@@ -29,15 +38,12 @@ const annotations = [
   { id: 5, x: 0,     y: 0,     text: 'Origin',           style: -1 },
   { id: 6, x: -400,  y: -260,  text: 'Hall A',           style: -1, visible: 2.5 },
   { id: 7, x: 380,   y: -200,  text: 'Hall B',           style: -1, icon: { lucide: 'Plane' }, visible: 2.5 },
-  { id: 8, x: -300,  y: 260,   text: 'Garden',           style: 2, icon: { lucide: 'Bookmark' }, visible: 1.2 },
+  { id: 8, x: -300,  y: 260,   text: 'Garden',           style: 2, icon: { lucide: 'Bookmark' }, visible: 1.2, onClick },
   { id: 9, x: 420,   y: 200,   text: 'Cafeteria',        style: 1, visible: 1.2 },
   { id: 10, x: -120, y: -60,   text: 'Reception\ndesk',  style: 1, icon: { lucide: 'Building' }, visible: 3.0 },
   { id: 11, x: 140,  y: 40,    text: 'Storage room',     style: 2, visible: 3.0 },
   { id: 12, x: -40,  y: 120,   text: 'Fire exit',        style: 4, visible: -1 },
 ]
-
-// levelThresholds[i] is the zoom scale at which level i appears (-1 = always).
-const levelThresholds = ref([0.4, 0.8])
 
 // Icon resolver — wire any icon library without shipping it in the bundle.
 // Here's a Lucide-style mock: the annotation says {lucide: 'Home'} and we map
@@ -65,64 +71,130 @@ const getIcon = (desc) => {
   }
   return null
 }
-const labelBold = ref(true)
-const pixelated = ref(true)
-
-const mapRef = ref(null)
-const view = ref(null)
-function onViewChange(v) {
-  view.value = v
+const annotations = computed(() => showLabels.value ? originalAnnotations : [])
+function releaseImage() { if (objectUrl) URL.revokeObjectURL(objectUrl); objectUrl = null }
+function useLocalImage(e) {
+  const file = e.target.files?.[0]
+  if (!file) return
+  releaseImage()
+  objectUrl = URL.createObjectURL(file)
+  imageSrc.value = objectUrl
+  imageName.value = file.name
+  imageStatus.value = 'loading'
 }
-
+function restoreDemo() {
+  releaseImage()
+  imageSrc.value = defaultImage
+  imageName.value = 'test.png · 原测试底图'
+  if (fileInput.value) fileInput.value.value = ''
+  if (imageStatus.value !== 'ready') imageStatus.value = 'loading'
+}
+function showError() {
+  releaseImage()
+  imageSrc.value = 'data:image/png;base64,AA=='
+  imageName.value = '错误状态测试'
+  imageStatus.value = 'loading'
+}
+function onClick(a) { lastClick.value = a; clickCount.value++ }
+onBeforeUnmount(releaseImage)
 </script>
 
 <template>
-  <div style="max-width: 1100px; margin: 2rem auto; padding: 0 1rem; font-family: sans-serif;">
-    <h1 style="margin-bottom: 0.25rem;">MyOwnMap demo</h1>
-    <p style="color:#666; margin-top: 0;">
-      Origin set at image pixel (800, 500). Drag to pan, scroll to zoom.
-      Labels have 3 visibility levels gated by zoom.
-    </p>
-
-    <div style="display:flex; gap:1.2rem; align-items:center; flex-wrap:wrap; margin:0.5rem 0; font-size:0.85rem; color:#555;">
-      <span style="font-weight:600;">Level thresholds:</span>
-      <label style="display:flex; align-items:center; gap:0.4rem;">
-        L2 ≥ <input type="range" min="0.05" max="2" step="0.05" v-model.number="levelThresholds[0]" />
-        <span style="font-variant-numeric:tabular-nums; width:3ch;">{{ levelThresholds[0].toFixed(2) }}</span>
-      </label>
-      <label style="display:flex; align-items:center; gap:0.4rem;">
-        L3 ≥ <input type="range" min="0.1" max="3" step="0.05" v-model.number="levelThresholds[1]" />
-        <span style="font-variant-numeric:tabular-nums; width:3ch;">{{ levelThresholds[1].toFixed(2) }}</span>
-      </label>
-      <label style="display:inline-flex; align-items:center; gap:0.3rem; margin-left:0.5rem;">
-        <input type="checkbox" v-model="labelBold" />
-        bold
-      </label>
-      <label style="display:inline-flex; align-items:center; gap:0.3rem;">
-        <input type="checkbox" v-model="pixelated" />
-        pixelated
-      </label>
+  <main class="demo-page" :class="{ 'demo-page--dark': theme === 'dark' }">
+    <header class="demo-header">
+      <div class="demo-brand"><span class="demo-logo" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="m3 6 6-3 6 3 6-3v15l-6 3-6-3-6 3Zm6-3v15M15 6v15" /></svg></span><strong>MyOwnMap</strong><span class="demo-header-divider" /><span>组件演示</span></div>
+      <div class="demo-theme" role="group" aria-label="演示主题">
+        <button :aria-pressed="theme === 'light'" @click="theme = 'light'">浅色</button>
+        <button :aria-pressed="theme === 'dark'" @click="theme = 'dark'">深色</button>
+      </div>
+    </header>
+    <div class="demo-intro"><div><h1>地图，自由探索。</h1><p>拖动浏览，滚轮缩放。选中一个地点，或取下它的坐标。</p></div>
+      <span class="demo-live" :class="{ 'demo-live--error': imageStatus === 'error' }"><i />{{ imageStatus === 'ready' ? '地图已就绪' : imageStatus === 'error' ? '加载失败' : '正在加载' }}</span>
     </div>
-
-    <MyOwnMap
-      ref="mapRef"
-      :imageSrc="imageSrc"
-      :origin="origin"
-      :annotations="annotations"
-      :levelThresholds="levelThresholds"
-      :labelBold="labelBold"
-      :pixelated="pixelated"
-      :styles="styles"
-      :icons="getIcon"
-      :showCoordinate="true"
-      :coordinatePrecision="1"
-      width="100%"
-      height="640px"
-      @view-change="onViewChange"
-    />
-
-    <p v-if="view" style="color:#888; font-size: 0.85rem; margin-top: 0.5rem;">
-      scale: {{ view.scale.toFixed(3) }} · bold: {{ labelBold }}
-    </p>
-  </div>
+    <div class="demo-workspace">
+      <section class="demo-map-section" aria-label="地图演示">
+        <MyOwnMap ref="mapRef" v-model:selectedAnnotationId="selectedId" :imageSrc="imageSrc" :origin="origin"
+          :annotations="annotations" :styles="styles" :icons="getIcon" :labelBold="labelBold" :pixelated="pixelated" :theme="theme" :debug="debug"
+          style="font-family: sans-serif" height="clamp(420px, 68vh, 720px)"
+          @view-change="view = $event" @ready="imageStatus = 'ready'" @error="imageStatus = 'error'" />
+        <div class="demo-map-caption"><span>{{ imageName }}</span><span v-if="view && imageStatus === 'ready'">{{ (view.scale * 100).toFixed(1) }}% <i /> 原点 800, 500</span></div>
+        <p class="demo-note">使用原测试底图与原标注配置，主题切换仅改变控件。</p>
+      </section>
+      <aside class="demo-sidebar" aria-label="演示设置">
+        <section class="demo-group"><h2>地图来源</h2><p>使用自己的图片，检查真实使用效果。</p>
+          <label class="demo-file-button">选择本地底图 <span aria-hidden="true">↗</span><input ref="fileInput" type="file" accept="image/*" @change="useLocalImage" /></label>
+          <button class="demo-text-button" @click="restoreDemo">恢复原测试底图</button>
+          <p class="demo-small">图片仅在浏览器内读取。</p>
+        </section>
+        <section class="demo-group"><h2>标注与显示</h2>
+          <label class="demo-toggle"><span>显示标注</span><input v-model="showLabels" type="checkbox" role="switch" /></label>
+          <label class="demo-toggle"><span>像素化底图</span><input v-model="pixelated" type="checkbox" role="switch" /></label>
+          <label class="demo-toggle"><span>标注粗体</span><input v-model="labelBold" type="checkbox" role="switch" /></label>
+        </section>
+        <section class="demo-group"><h2>交互检查</h2><p>Garden 显式配置了 onClick，点击后在下方显示结果；其他标注仅展示。原标注样式不变。</p>
+          <p>触屏：单指移动，双指缩放；双击放大，双击后按住上下滑动可单手缩放。</p>
+          <label class="demo-toggle"><span>右键取坐标附带倍率</span><input v-model="debug" type="checkbox" role="switch" /></label>
+          <button class="demo-text-button" @click="showError">测试加载失败 <span aria-hidden="true">↗</span></button>
+          <div class="demo-event" aria-live="polite"><span>最近点击 <small>{{ clickCount }} 次</small></span><strong>{{ lastClick ? lastClick.text : '等待选择地点' }}</strong><code v-if="lastClick">x {{ lastClick.x }} · y {{ lastClick.y }}</code></div>
+        </section>
+      </aside>
+    </div>
+  </main>
 </template>
+
+<style>
+body { margin: 0; font-family: 'Segoe UI', system-ui, sans-serif; }
+.demo-page { --demo-bg: #fff; --demo-text: #262626; --demo-muted: #858585; --demo-soft: #f5f5f5; --demo-line: #ededed; min-height: 100vh; box-sizing: border-box; padding: 0 36px 28px; background: var(--demo-bg); color: var(--demo-text); }
+.demo-page--dark { --demo-bg: #171717; --demo-text: #ececec; --demo-muted: #a0a0a0; --demo-soft: #262626; --demo-line: #303030; color-scheme: dark; }
+.demo-header, .demo-intro, .demo-workspace { max-width: 1440px; margin: 0 auto; }
+.demo-header { display: flex; align-items: center; justify-content: space-between; gap: 24px; height: 80px; border-bottom: 1px solid var(--demo-line); font-size: 13px; }
+.demo-brand { display: flex; align-items: center; gap: 12px; }
+.demo-brand > span:last-child { color: var(--demo-muted); }
+.demo-brand strong { font-weight: 600; font-size: 15px; }
+.demo-logo { width: 32px; height: 32px; border-radius: 10px; background: var(--demo-soft); display: grid; place-items: center; }
+.demo-logo svg { width: 19px; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linejoin: round; }
+.demo-header-divider { width: 1px; height: 14px; background: var(--demo-line); margin: 0 3px; }
+.demo-theme { display: flex; background: var(--demo-soft); border-radius: 9px; padding: 3px; gap: 2px; }
+.demo-theme button { padding: 6px 12px; border: 0; border-radius: 6px; background: transparent; color: var(--demo-muted); font: inherit; cursor: pointer; }
+.demo-theme button[aria-pressed='true'] { background: var(--demo-bg); color: var(--demo-text); }
+.demo-intro { display: flex; justify-content: space-between; align-items: center; padding: 34px 0 26px; gap: 20px; }
+.demo-intro h1 { font-size: 25px; font-weight: 600; letter-spacing: -.6px; margin: 0; }
+.demo-intro p { font-size: 13px; color: var(--demo-muted); margin: 10px 0 0; }
+.demo-live { display: flex; align-items: center; gap: 7px; color: var(--demo-muted); font-size: 12px; white-space: nowrap; }
+.demo-live i { width: 5px; height: 5px; border-radius: 50%; background: #329876; }
+.demo-live--error i { background: #d98d40; }
+.demo-workspace { display: grid; grid-template-columns: minmax(0, 1fr) 244px; gap: 32px; }
+.demo-map-section { min-width: 0; }
+.demo-map-caption { display: flex; justify-content: space-between; gap: 16px; color: var(--demo-muted); font-size: 11px; margin-top: 14px; }
+.demo-map-caption > span { overflow-wrap: anywhere; }
+.demo-map-caption > span:last-child { display: flex; gap: 10px; align-items: center; white-space: nowrap; }
+.demo-map-caption i { width: 1px; height: 9px; background: var(--demo-line); }
+.demo-note { color: var(--demo-muted); font-size: 11px; margin: 8px 0; }
+.demo-group { padding: 2px 0 20px; margin-bottom: 20px; border-bottom: 1px solid var(--demo-line); }
+.demo-group:last-child { border-bottom: 0; margin-bottom: 0; }
+.demo-group h2 { font-size: 13px; font-weight: 600; margin: 0 0 10px; }
+.demo-group p { color: var(--demo-muted); font-size: 12px; line-height: 1.8; margin: 0 0 14px; }
+.demo-file-button { position: relative; display: flex; justify-content: space-between; align-items: center; padding: 10px 12px; background: var(--demo-soft); border-radius: 8px; font-size: 12px; cursor: pointer; }
+.demo-file-button input { position: absolute; inset: 0; width: 100%; opacity: 0; cursor: pointer; }
+.demo-text-button { display: block; padding: 8px 0; margin: 4px 0 0; border: 0; color: var(--demo-muted); background: transparent; line-height: 1.5; font-family: inherit; font-size: 12px; cursor: pointer; }
+.demo-text-button:hover { color: var(--demo-text); }
+.demo-group .demo-small { font-size: 11px; margin: 5px 0 0; }
+.demo-toggle { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin: 16px 0; font-size: 12px; cursor: pointer; }
+.demo-toggle input { appearance: none; position: relative; width: 29px; height: 17px; border-radius: 12px; margin: 0; flex: none; background: #d8d8d8; cursor: pointer; transition: background .15s ease; }
+.demo-toggle input::after { content: ''; position: absolute; top: 3px; left: 3px; width: 11px; height: 11px; border-radius: 50%; background: #fff; transition: transform .15s ease; }
+.demo-toggle input:checked { background: #2563eb; }
+.demo-toggle input:checked::after { transform: translateX(12px); }
+.demo-range { display: block; margin-top: 24px; font-size: 12px; }
+.demo-range > span { display: flex; justify-content: space-between; }
+.demo-range output { color: var(--demo-muted); font-variant-numeric: tabular-nums; }
+.demo-range input { width: 100%; margin: 12px 0 0; accent-color: #2563eb; height: 3px; cursor: pointer; }
+.demo-event { padding: 12px; margin-top: 14px; border-radius: 9px; background: var(--demo-soft); }
+.demo-event > span { display: flex; justify-content: space-between; font-size: 11px; color: var(--demo-muted); }
+.demo-event small { font-size: inherit; }
+.demo-event strong { display: block; font-size: 12px; font-weight: 500; margin-top: 9px; }
+.demo-event code { display: block; font-size: 11px; margin-top: 6px; color: var(--demo-muted); }
+.demo-page button:not(.cmap-label):focus-visible, .demo-page input:focus-visible, .demo-file-button:focus-within { outline: 2px solid #2563eb; outline-offset: 3px; }
+@media (max-width: 900px) { .demo-page { padding: 0 20px 20px; } .demo-workspace { grid-template-columns: 1fr; gap: 20px; } .demo-sidebar { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 24px; } }
+@media (max-width: 600px) { .demo-page { padding: 0 12px 16px; } .demo-header { height: 64px; gap: 8px; } .demo-brand { gap: 7px; } .demo-brand > span:last-child, .demo-header-divider { display: none; } .demo-intro { padding: 25px 0 20px; align-items: flex-start; } .demo-intro h1 { font-size: 22px; } .demo-intro p { max-width: 210px; line-height: 1.8; } .demo-sidebar { grid-template-columns: 1fr; gap: 0; } .demo-map-caption { font-size: 10px; gap: 10px; } }
+@media (prefers-reduced-motion: reduce) { .demo-page * { transition: none !important; } }
+</style>
