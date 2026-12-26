@@ -359,13 +359,10 @@ npm run build:lib   # library -> dist/
 npm pack --dry-run  # rebuild and inspect the npm package; does not publish
 ```
 
-`src/App.vue` uses the original local image at `public/maps/test.png`, with
-its original annotation coordinates, text, visibility thresholds, styles, and
-icon resolver. The image is local and git-ignored; select a local image if it
-is unavailable. The demo includes control themes, click feedback, and a failure
-example. Restore the original test map to return from the failure example.
-Control themes do not recolor the image or restyle the annotations. Garden
-explicitly configures `onClick` for demonstration; the other labels stay display-only.
+The demo uses the built-in 1600 × 1000 SVG with clickable labels when no local
+`public/maps/test.png` is present. With the local PNG, only Garden is actionable.
+You can select a local file, change the detail threshold, test overlapping labels,
+toggle the coordinate readout, and enable debug mode to try coordinate picking.
 Open `/tests/browser-smoke.html` through the dev server for automated image-loading and
 DOM/pointer checks (synthetic events, not real-device touch input).
 

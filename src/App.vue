@@ -2,20 +2,25 @@
 import { computed, onBeforeUnmount, ref, h, defineComponent } from 'vue'
 import MyOwnMap from './components/MyOwnMap.vue'
 
-const defaultImage = `${import.meta.env.BASE_URL}maps/test.png`
 const demoMap = __DEMO_MAP__
-const demoOptions = {
+const builtIn = !demoMap.imageWidth
+const defaultImage = import.meta.env.BASE_URL + (builtIn ? 'demo-map.svg' : 'maps/test.png')
+const defaultName = builtIn ? '内置演示地图 · 1600 × 1000' : 'test.png · 原测试底图'
+const demoOptions = builtIn ? { imageWidth: 1600, imageHeight: 1000 } : {
   imageWidth: demoMap.imageWidth,
   imageHeight: demoMap.imageHeight,
   previewSrc: demoMap.hasPreview ? `${import.meta.env.BASE_URL}maps/test.preview.webp` : undefined,
 }
 const imageSrc = ref(defaultImage)
-const imageName = ref('test.png · 原测试底图')
+const imageName = ref(defaultName)
 const fileInput = ref(null)
 const mapRef = ref(null)
 const theme = ref('light')
 const showLabels = ref(true)
-const pixelated = ref(true)
+const pixelated = ref(!builtIn)
+const showCoordinate = ref(true)
+const overlap = ref(false)
+const detailThreshold = ref(1.2)
 const labelBold = ref(true)
 const debug = ref(false)
 const view = ref(null)
@@ -25,7 +30,7 @@ const imageStatus = ref('loading')
 const clickCount = ref(0)
 let objectUrl = null
 const origin = { x: 800, y: 500 }
-const styles = [
+const styles = builtIn ? [{ fontSize: 20, color: '#fff' }, { fontSize: 14, color: '#fef08a' }] : [
   {}, // 0: unused
   { fontSize: 20, color: '#fde047' }, // 1: 亮黄大字
   { color: '#86efac' }, // 2: 薄荷绿，字号/字重沿用默认
@@ -77,13 +82,32 @@ const getIcon = (desc) => {
   }
   return null
 }
-const annotations = computed(() => showLabels.value ? originalAnnotations : [])
+const builtInAnnotations = [
+  { id: 'north-west', x: -430, y: -265, text: '西北区 · 展馆 A', style: 0 },
+  { id: 'north-east', x: 430, y: -265, text: '东北区 · 展馆 B', style: 0 },
+  { id: 'south-west', x: -430, y: 265, text: '西南区 · 花园', style: 0 },
+  { id: 'south-east', x: 430, y: 265, text: '东南区 · 餐厅', style: 0 },
+  { id: 'origin', x: 0, y: 0, text: '原点 (0, 0)', style: 0 },
+  { id: 'reception', x: -580, y: -150, text: '接待处\n详细标注', style: 1, detail: true },
+  { id: 'entrance', x: 280, y: -150, text: '展馆入口', style: 1, detail: true },
+  { id: 'rest', x: -580, y: 380, text: '休息区', style: 1, detail: true },
+  { id: 'counter', x: 580, y: 380, text: '服务台', style: 1, detail: true },
+]
+const annotations = computed(() => {
+  if (!showLabels.value) return []
+  const labels = builtIn
+    ? builtInAnnotations.map(({ detail, ...a }) => ({ ...a, visible: detail ? detailThreshold.value : 0, onClick }))
+    : originalAnnotations.map(a => a.visible === 1.2 ? { ...a, visible: detailThreshold.value } : a)
+  if (overlap.value) labels.push({ id: 'overlap', x: 0, y: 0, text: '同坐标标注 · 重叠复现', style: 1 })
+  return labels
+})
 function releaseImage() { if (objectUrl) URL.revokeObjectURL(objectUrl); objectUrl = null }
 function useLocalImage(e) {
   const file = e.target.files?.[0]
   if (!file) return
   releaseImage()
   objectUrl = URL.createObjectURL(file)
+  lastClick.value = null
   view.value = null
   imageSrc.value = objectUrl
   imageName.value = file.name
@@ -98,9 +122,10 @@ function restoreDemo() {
     return
   }
   releaseImage()
+  lastClick.value = null
   view.value = null
   imageSrc.value = defaultImage
-  imageName.value = 'test.png · 原测试底图'
+  imageName.value = defaultName
   if (fileInput.value) fileInput.value.value = ''
   imageStatus.value = 'loading'
 }
@@ -112,6 +137,7 @@ function showError() {
     return
   }
   releaseImage()
+  lastClick.value = null
   view.value = null
   imageSrc.value = brokenImage
   imageName.value = '错误状态测试'
@@ -137,24 +163,29 @@ onBeforeUnmount(releaseImage)
       <section class="demo-map-section" aria-label="地图演示">
         <MyOwnMap ref="mapRef" v-model:selectedAnnotationId="selectedId" :imageSrc="imageSrc" :origin="origin"
           v-bind="imageSrc === defaultImage ? demoOptions : {}"
-          :annotations="annotations" :styles="styles" :icons="getIcon" :labelBold="labelBold" :pixelated="pixelated" :theme="theme" :debug="debug"
+          :annotations="annotations" :styles="styles" :icons="getIcon" :labelBold="labelBold" :pixelated="pixelated" :theme="theme" :debug="debug" :showCoordinate="showCoordinate"
           style="font-family: sans-serif" height="clamp(420px, 68vh, 720px)"
           @view-change="view = $event" @ready="imageStatus = 'ready'" @error="imageStatus = 'error'" />
         <div class="demo-map-caption"><span>{{ imageName }}</span><span v-if="view">{{ (view.scale * 100).toFixed(1) }}% <i /> 原点 800, 500</span></div>
-        <p class="demo-note">使用原测试底图与原标注配置，主题切换仅改变控件。</p>
+        <p class="demo-note">切换底图后沿用演示标注。主题切换仅改变控件。</p>
       </section>
       <aside class="demo-sidebar" aria-label="演示设置">
         <section class="demo-group"><h2>地图来源</h2><p>使用自己的图片，检查真实使用效果。</p>
           <label class="demo-file-button">选择本地底图 <span aria-hidden="true">↗</span><input ref="fileInput" type="file" accept="image/*" @change="useLocalImage" /></label>
-          <button class="demo-text-button" @click="restoreDemo">恢复原测试底图</button>
+          <button class="demo-text-button" @click="restoreDemo">恢复演示地图</button>
           <p class="demo-small">图片仅在浏览器内读取。</p>
         </section>
         <section class="demo-group"><h2>标注与显示</h2>
           <label class="demo-toggle"><span>显示标注</span><input v-model="showLabels" type="checkbox" role="switch" /></label>
           <label class="demo-toggle"><span>像素化底图</span><input v-model="pixelated" type="checkbox" role="switch" /></label>
           <label class="demo-toggle"><span>标注粗体</span><input v-model="labelBold" type="checkbox" role="switch" /></label>
+          <label class="demo-toggle"><span>实时坐标</span><input v-model="showCoordinate" type="checkbox" role="switch" /></label>
+          <label class="demo-toggle"><span>复现同坐标重叠</span><input v-model="overlap" type="checkbox" role="switch" /></label>
+          <label class="demo-range"><span>详细标注显示阈值 <output>{{ detailThreshold.toFixed(1) }}×</output></span>
+            <input v-model.number="detailThreshold" type="range" min="0.2" max="3" step="0.1" />
+          </label>
         </section>
-        <section class="demo-group"><h2>交互检查</h2><p>Garden 显式配置了 onClick，点击后在下方显示结果；其他标注仅展示。原标注样式不变。</p>
+        <section class="demo-group"><h2>交互检查</h2><p v-if="builtIn">点击任意标注查看事件反馈。</p><p v-else>Garden 显式配置了 onClick，点击后在下方显示结果；其他标注仅展示。原标注样式不变。</p>
           <p>触屏：单指移动，双指缩放；双击放大，双击后按住上下滑动可单手缩放。</p>
           <label class="demo-toggle"><span>调试模式（允许取坐标）</span><input v-model="debug" type="checkbox" role="switch" /></label>
           <button class="demo-text-button" @click="showError">测试加载失败 <span aria-hidden="true">↗</span></button>
