@@ -49,6 +49,7 @@
     "dev": "vite",
     "build": "vite build --outDir dist-demo",
     "preview": "vite preview --outDir dist-demo",
+    "test": "node --test tests/*.test.mjs",
     "build:lib": "vite build --config vite.lib.config.js && node scripts/copy-library-files.mjs",
     "prepack": "npm run build:lib"
   },
