@@ -37,9 +37,6 @@
     "dist/index.cjs",
     "dist/index.css",
     "dist/types.d.ts",
-    "src/components/CustomMap.vue",
-    "src/composables/useMapTransform.js",
-    "src/index.js",
     "README.md",
     "README.zh.md",
     "LICENSE"
@@ -51,9 +48,9 @@
   "scripts": {
     "dev": "vite",
     "build": "vite build --outDir dist-demo",
-    "preview": "vite preview",
-    "build:lib": "vite build --config vite.lib.config.js && cp src/types.d.ts dist/types.d.ts",
-    "prepublishOnly": "npm run build:lib"
+    "preview": "vite preview --outDir dist-demo",
+    "build:lib": "vite build --config vite.lib.config.js && node scripts/copy-library-files.mjs",
+    "prepack": "npm run build:lib"
   },
   "peerDependencies": {
     "vue": "^3.5.0"

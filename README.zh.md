@@ -245,9 +245,19 @@ npm install
 npm run dev
 ```
 
-`src/App.vue` 里的 demo 混用了三个层级的标注，并提供阈值滑块和加粗开关，
-可在线演示每个 prop 的效果。把任意测试图放到 `public/maps/` 下，把 demo 的
-`imageSrc` 指过去即可。
+`src/App.vue` 是交互演示入口，默认使用轻量 SVG 地图，无需准备私有底图或访问外部服务。支持选择本地图片（仅在浏览器内读取）、调整详细标注的显示阈值、切换文字与底图样式、复现同坐标重叠，以及查看标注点击事件。取坐标按钮用于检查复制、反馈与拖动行为。
+
+这是用于人工检查的演示页，当前没有自动化测试套件。
+
+```sh
+npm run build       # 构建演示页，输出到 dist-demo/
+npm run preview     # 预览 dist-demo/
+npm run build:lib   # 单独构建组件库，输出到 dist/
+npm pack --dry-run  # 重新构建并检查 npm 包内容，不发布
+```
+
+npm 发布文件采用白名单，只包含组件库 JavaScript、CSS、类型声明、说明文档和许可证。演示页面、`public/` 底图、`dist-demo/` 和开发工具都不进入 npm 包。Vue 作为宿主项目提供的 peer dependency。`prepack` 会在 `npm pack` 和 `npm publish` 时重新构建组件库，避免打包旧产物。
+
 
 ---
 
