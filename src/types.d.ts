@@ -1,53 +1,103 @@
-import type { App } from 'vue'
-import type { default as MyOwnMapType } from './components/MyOwnMap.vue'
+import type { App, DefineComponent } from 'vue'
 
 export type Origin = { x: number; y: number }
-
+export type AnnotationId = string | number
 export type Annotation = {
-  id: string | number
-  x?: number // user-space x; if omitted, the annotation is hidden
-  y?: number // user-space y; if omitted, the annotation is hidden
-  text: string // use \n for multi-line (each line is centered)
-  visible?: number // zoom threshold: 0 / unset = always visible · < 0 = never · > 0 = scale >= value
-  style?: number // index into the component's `styles` prop; -1 / missing = default
-  icon?: string | object // image URL, or a descriptor passed to `icons()` (e.g. {lucide:'Home'})
+  id: AnnotationId
+  x?: number
+  y?: number
+  text: string
+  visible?: number
+  style?: number
+  icon?: string | object
+  /** A URL or callback opts this label into interaction. Otherwise it is display-only. */
+  url?: string
+  target?: string
+  onClick?: (annotation: Annotation, event: MouseEvent) => void
+  /** Explicitly false disables an existing URL or callback. True alone does not add an action. */
+  interactive?: boolean
 }
-
 export type LabelStyle = {
-  fontSize?: number // px
+  fontSize?: number
   fontWeight?: number
   color?: string
-  stroke?: string // e.g. "0.6px rgba(0,0,0,0.55)"
-  textShadow?: string // e.g. "0 0 2px #000, 0 1px 3px rgba(0,0,0,0.35)"
-  iconColor?: string // icon fill/stroke (defaults to the label color)
-  iconBg?: string // rounded box behind the icon (default #fff)
+  stroke?: string
+  textShadow?: string
+  iconColor?: string
+  iconBg?: string
 }
-
 export type ViewChangePayload = {
   scale: number
   offsetX: number
   offsetY: number
   visibleUserRect: { x: number; y: number; w: number; h: number }
 }
-
+export type MyOwnMapProps = {
+  imageSrc: string
+  imageAlt?: string
+  width?: string
+  height?: string
+  origin?: Origin
+  annotations?: (Annotation | Annotation[])[]
+  styles?: LabelStyle[]
+  labelFontSize?: number
+  labelBold?: boolean
+  icons?: (descriptor: string | object) => unknown
+  pixelated?: boolean
+  initialScale?: number | null
+  initialCenter?: Origin
+  boundaryMargin?: number
+  showCoordinate?: boolean
+  coordinatePrecision?: number
+  debug?: boolean
+  theme?: 'light' | 'dark' | 'auto'
+  selectedAnnotationId?: AnnotationId | null
+  onReady?: () => void
+  onError?: (payload: { imageSrc: string }) => void
+  onViewChange?: (payload: ViewChangePayload) => void
+  onAnnotationClick?: (annotation: Annotation) => void
+  onAnnotationHover?: (annotation: Annotation, event: MouseEvent) => void
+  'onUpdate:selectedAnnotationId'?: (id: AnnotationId | null) => void
+}
 export interface MyOwnMapHandle {
   zoomIn(): void
   zoomOut(): void
   resetView(): void
+  fitView(): void
+  retryImage(): void
   getScale(): number
   userToScreen(ux: number, uy: number): { sx: number; sy: number }
   screenToUser(sx: number, sy: number): { ux: number; uy: number }
 }
-
-export declare const MyOwnMap: MyOwnMapType
+export type MapTransformState = {
+  scale: number
+  offsetX: number
+  offsetY: number
+  originX: number
+  originY: number
+  containerW: number
+  containerH: number
+  imageW: number
+  imageH: number
+  boundaryMargin: number
+}
+export declare const MyOwnMap: DefineComponent<MyOwnMapProps, MyOwnMapHandle>
+export declare function install(app: App): void
 export declare function useMapTransform(): {
+  state: Readonly<MapTransformState>
+  configure(options: Partial<Omit<MapTransformState, 'scale' | 'offsetX' | 'offsetY'>>): void
+  userToImage(ux: number, uy: number): { px: number; py: number }
+  imageToScreen(ix: number, iy: number): { sx: number; sy: number }
   userToScreen(ux: number, uy: number): { sx: number; sy: number }
   screenToUser(sx: number, sy: number): { ux: number; uy: number }
   fitToContainer(): void
-  getScale(): number
+  centerAtScale(scale: number, userX: number, userY: number): void
+  fitScale(): number
+  maxScale(): number
+  clampOffset(): void
+  zoomAt(anchorX: number, anchorY: number, factor: number): void
+  transformGesture(fromX: number, fromY: number, toX: number, toY: number, factor: number): void
+  zoomBy(anchorX: number, anchorY: number, deltaY: number): void
+  panBy(dx: number, dy: number): void
+  reset(): void
 }
-
-declare const _default: {
-  install(app: App): void
-}
-export default _default

@@ -5,6 +5,8 @@ export default { name: 'MyOwnMap' }
 <script setup>
 import { ref, shallowRef, computed, onMounted, onBeforeUnmount, watch } from 'vue'
 import { useMapTransform } from '@/composables/useMapTransform'
+import { createMapGestures } from '@/composables/mapGestures'
+import { annotationUrl, isActionableAnnotation } from '@/composables/mapAnnotation'
 
 const props = defineProps({
   // container dimensions — any CSS length (e.g. "800px", "100%")
@@ -81,9 +83,13 @@ const props = defineProps({
 
   // In coordinate-picker mode, debug also enables right-click copying with scale.
   debug: { type: Boolean, default: false },
+  // Theme only affects controls; the base image keeps its original colors.
+  theme: { type: String, default: 'light', validator: (v) => ['light', 'dark', 'auto'].includes(v) },
+  // Undefined uses internal selection. Pass null or an id with v-model to control it.
+  selectedAnnotationId: { type: [String, Number], default: undefined },
 })
 
-const emit = defineEmits(['ready', 'view-change', 'annotation-click', 'annotation-hover'])
+const emit = defineEmits(['ready', 'error', 'view-change', 'annotation-click', 'annotation-hover', 'update:selectedAnnotationId'])
 
 const {
   state,
@@ -94,24 +100,44 @@ const {
   fitToContainer,
   centerAtScale,
   zoomAt,
+  transformGesture,
   zoomBy,
   panBy,
-  reset,
+  fitScale,
+  maxScale,
 } = useMapTransform()
 
 // ---- refs ----
 const containerRef = ref(null)
 const imageRef = ref(null)
 const naturalSize = ref({ w: 0, h: 0 })
+const loadState = ref('loading')
+const imageAttempt = ref(0)
+const localSelectedId = ref(null)
+const selectedId = computed(() => props.selectedAnnotationId !== undefined ? props.selectedAnnotationId : localSelectedId.value)
+const selectedAnnotation = computed(() => loadState.value === 'ready' ? props.annotations.flat().find(a => a.id === selectedId.value && isActionableAnnotation(a)) : null)
+const notice = ref(null)
+let noticeTimer = null
+const zoomPercent = computed(() => `${Number((state.scale * 100).toFixed(1))}%`)
+const canZoomIn = computed(() => loadState.value === 'ready' && state.scale < maxScale() - 1e-8)
+const canZoomOut = computed(() => loadState.value === 'ready' && state.scale > fitScale() + 1e-8)
+function showNotice(text) {
+  clearTimeout(noticeTimer)
+  notice.value = text
+  noticeTimer = setTimeout(() => { notice.value = null }, 1800)
+}
+function selectAnnotation(id) {
+  localSelectedId.value = id
+  emit('update:selectedAnnotationId', id)
+}
 const pan = ref(null)
 const pickingCoordinates = ref(false)
 const pickerPointer = ref(null)
 const copyFeedback = ref(null)
-const suppressLabelClick = ref(false)
+const hasUsedTouch = ref(false)
 let feedbackTimer = null
 let copyRequest = 0
 let disposed = false
-const DRAG_THRESHOLD = 5
 
 const pickerMessage = computed(() => {
   if (copyFeedback.value?.status === 'success') return `已复制：${copyFeedback.value.text}`
@@ -125,6 +151,7 @@ const pickerHintStyle = computed(() => ({
 }))
 
 function setCoordinatePicking(active) {
+  if (active && loadState.value !== 'ready') return
   cancelPan()
   pickingCoordinates.value = active
   pickerPointer.value = null
@@ -133,7 +160,9 @@ function setCoordinatePicking(active) {
   clearTimeout(feedbackTimer)
 }
 function onEscape(e) {
-  if (e.key === 'Escape' && pickingCoordinates.value) setCoordinatePicking(false)
+  if (e.key !== 'Escape') return
+  if (pickingCoordinates.value) setCoordinatePicking(false)
+  else if (containerRef.value?.contains(document.activeElement)) selectAnnotation(null)
 }
 
 // live cursor position in user coordinates (for the readout overlay)
@@ -190,10 +219,11 @@ const positionedLabels = computed(() => {
   const { scale, offsetX, offsetY } = buffered.value
   // flat + nested both work: [{...}, {...}] or [[...], [...]] -- one-pass flat
   const all = props.annotations.flatMap((a) => (Array.isArray(a) ? a : [a]))
+  if (loadState.value !== 'ready') return []
   return all
     .filter((a) => {
       // x or y missing → hidden (0 is a valid coordinate, so check strictly)
-      if (a.x == null || a.y == null) return false;
+      if (!Number.isFinite(a.x) || !Number.isFinite(a.y)) return false;
       const t = a.visible;
       if (t == null || t === 0) return true; // always visible
       if (t < 0) return false;               // never visible
@@ -210,33 +240,55 @@ const positionedLabels = computed(() => {
 })
 
 // ---- image load ----
-function onImageLoad() {
+function onImageLoad(e) {
   const img = imageRef.value
-  if (!img) return
+  if (!img || (e && e.target !== img) || loadState.value !== 'loading') return
+  if (!img.naturalWidth || !img.naturalHeight) return onImageError(e)
   naturalSize.value = { w: img.naturalWidth, h: img.naturalHeight }
+  loadState.value = 'ready'
   measureAndFit(true)
+  emit('ready')
 }
-
+function onImageError(e) {
+  if (e && e.target !== imageRef.value) return
+  if (loadState.value !== 'loading') return
+  loadState.value = 'error'
+  naturalSize.value = { w: 0, h: 0 }
+  cancelPan()
+  setCoordinatePicking(false)
+  emit('error', { imageSrc: props.imageSrc })
+}
+function prepareImage() {
+  loadState.value = 'loading'
+  naturalSize.value = { w: 0, h: 0 }
+  setCoordinatePicking(false)
+  selectAnnotation(null)
+  notice.value = null
+  clearTimeout(noticeTimer)
+  onPointerLeaveContainer()
+  imageAttempt.value++
+}
+function retryImage() {
+  prepareImage()
+}
 function measureAndFit(forceFit = false) {
   const el = containerRef.value
-  if (!el) return
+  if (!el || loadState.value !== 'ready') return
   const rect = el.getBoundingClientRect()
+  if (!rect.width || !rect.height) return
+  const center = screenToUser(state.containerW / 2, state.containerH / 2)
+  const wasFit = Math.abs(state.scale - fitScale()) < 1e-8
   configure({
-    originX: props.origin.x,
-    originY: props.origin.y,
-    imageW: naturalSize.value.w,
-    imageH: naturalSize.value.h,
-    containerW: rect.width,
-    containerH: rect.height,
+    originX: props.origin.x, originY: props.origin.y,
+    imageW: naturalSize.value.w, imageH: naturalSize.value.h,
+    containerW: rect.width, containerH: rect.height,
     boundaryMargin: props.boundaryMargin,
   })
   if (forceFit) {
-    if (props.initialScale != null) {
-      centerAtScale(props.initialScale, props.initialCenter.x, props.initialCenter.y)
-    } else {
-      fitToContainer()
-    }
-  }
+    if (props.initialScale != null) centerAtScale(props.initialScale, props.initialCenter.x, props.initialCenter.y)
+    else fitToContainer()
+  } else if (wasFit) fitToContainer()
+  else centerAtScale(state.scale, center.ux, center.uy)
   syncBuffered()
   emitViewChange()
 }
@@ -283,71 +335,75 @@ function onContextMenu(e) {
   }
 }
 
-// ---- pointer pan ----
-function onPointerDown(e) {
-  if (e.target.closest('[data-map-ui]')) return
-  if (e.isPrimary === false) {
-    suppressLabelClick.value = true
-    cancelPan()
-    return
-  }
-  if (e.button !== 0 || pan.value) return
-  suppressLabelClick.value = false
-  pan.value = {
-    pointerId: e.pointerId, originX: e.clientX, originY: e.clientY,
-    lastX: e.clientX, lastY: e.clientY, moved: false,
-  }
-  window.addEventListener('pointermove', onPointerMove)
+// ---- mouse, touch pan, pinch and one-thumb zoom ----
+const gestures = createMapGestures({
+  panBy,
+  transformGesture(fromX, fromY, toX, toY, factor) {
+    const rect = containerRef.value.getBoundingClientRect()
+    transformGesture(fromX - rect.left, fromY - rect.top, toX - rect.left, toY - rect.top, factor)
+  },
+  onTap(e) {
+    if (pickingCoordinates.value) copyCoordinates(e)
+    else if (isMapPoint(e) && !e.target.closest('[data-map-action]')) selectAnnotation(null)
+  },
+  onChange() { syncBuffered(); emitViewChange() },
+  onStateChange(s) { pan.value = s.active ? { moved: s.moved } : null },
+})
+function attachGestureListeners() {
+  window.addEventListener('pointermove', onPointerMove, { passive: false })
   window.addEventListener('pointerup', onPointerUp)
-  window.addEventListener('pointercancel', cancelPan)
+  window.addEventListener('pointercancel', onPointerCancel)
   window.addEventListener('blur', cancelPan)
 }
-
-function onPointerMove(e) {
-  const gesture = pan.value
-  if (!gesture || e.pointerId !== gesture.pointerId) return
-  if (!gesture.moved) {
-    if (Math.hypot(e.clientX - gesture.originX, e.clientY - gesture.originY) < DRAG_THRESHOLD) return
-    gesture.moved = true
-    suppressLabelClick.value = true
-  }
-  const dx = e.clientX - gesture.lastX
-  const dy = e.clientY - gesture.lastY
-  gesture.lastX = e.clientX
-  gesture.lastY = e.clientY
-  panBy(dx, dy)
-  syncBuffered()
-  emitViewChange()
-}
-
-function onPointerUp(e) {
-  const gesture = pan.value
-  if (!gesture || e.pointerId !== gesture.pointerId) return
-  const didMove = gesture.moved
-    || Math.hypot(e.clientX - gesture.originX, e.clientY - gesture.originY) >= DRAG_THRESHOLD
-  suppressLabelClick.value = didMove
-  cancelPan()
-  if (!didMove) copyCoordinates(e)
-}
-
-function cancelPan() {
-  pan.value = null
+function detachGestureListeners() {
   window.removeEventListener('pointermove', onPointerMove)
   window.removeEventListener('pointerup', onPointerUp)
-  window.removeEventListener('pointercancel', cancelPan)
+  window.removeEventListener('pointercancel', onPointerCancel)
   window.removeEventListener('blur', cancelPan)
 }
-
-function onAnnotationClick(a) {
-  if (!pickingCoordinates.value && !suppressLabelClick.value) emit('annotation-click', a)
+function onPointerDown(e) {
+  if (loadState.value !== 'ready' || e.target.closest('[data-map-ui]')) return
+  const accepted = gestures.down({
+    pointerId: e.pointerId, pointerType: e.pointerType, button: e.button,
+    clientX: e.clientX, clientY: e.clientY, timeStamp: e.timeStamp,
+    quickZoom: !pickingCoordinates.value && !e.target.closest('[data-map-action]'),
+  })
+  if (!accepted) return
+  if (e.pointerType === 'touch') hasUsedTouch.value = true
+  attachGestureListeners()
+}
+function onPointerMove(e) {
+  if (gestures.move(e) && pan.value?.moved && e.cancelable) e.preventDefault()
+}
+function onPointerUp(e) {
+  gestures.up(e)
+  if (!gestures.active) detachGestureListeners()
+}
+function onPointerCancel(e) {
+  gestures.cancel(e)
+  if (!gestures.active) detachGestureListeners()
+}
+function cancelPan() {
+  gestures.cancel()
+  detachGestureListeners()
+}
+function onAnnotationClick(a, e) {
+  const keyboard = e.detail === 0 && !e.pointerType
+  if (pickingCoordinates.value || !isActionableAnnotation(a) || (!keyboard && gestures.suppressClick)) {
+    e.preventDefault()
+    return
+  }
+  selectAnnotation(a.id)
+  if (typeof a.onClick === 'function') a.onClick(a, e)
+  emit('annotation-click', a)
 }
 function onAnnotationHover(a, e) {
-  if (!pickingCoordinates.value) emit('annotation-hover', a, e)
+  if (!pickingCoordinates.value && isActionableAnnotation(a)) emit('annotation-hover', a, e)
 }
 
 // ---- live cursor coordinate (independent of pan) ----
 function onPointerMoveContainer(e) {
-  if (e.target.closest('[data-map-ui]')) {
+  if (loadState.value !== 'ready' || e.target.closest('[data-map-ui]')) {
     onPointerLeaveContainer()
     return
   }
@@ -368,7 +424,7 @@ function onPointerLeaveContainer() {
 
 // ---- wheel zoom (anchor at cursor) ----
 function onWheel(e) {
-  if (e.target.closest('[data-map-ui]')) return
+  if (loadState.value !== 'ready' || gestures.active || e.target.closest('[data-map-ui]')) return
   e.preventDefault()
   const rect = containerRef.value.getBoundingClientRect()
   const ax = e.clientX - rect.left
@@ -391,6 +447,7 @@ function emitViewChange() {
 
 // ---- toolbar controls ----
 function zoomIn() {
+  if (!canZoomIn.value) return
   const cx = state.containerW / 2
   const cy = state.containerH / 2
   zoomAt(cx, cy, 1.25)
@@ -398,20 +455,27 @@ function zoomIn() {
   emitViewChange()
 }
 function zoomOut() {
+  if (!canZoomOut.value) return
   const cx = state.containerW / 2
   const cy = state.containerH / 2
   zoomAt(cx, cy, 0.8)
   syncBuffered()
   emitViewChange()
 }
-function resetView() {
-  if (props.initialScale != null) {
-    centerAtScale(props.initialScale, props.initialCenter.x, props.initialCenter.y)
-  } else {
-    reset()
-  }
+function fitView() {
+  if (loadState.value !== 'ready') return
+  fitToContainer()
   syncBuffered()
   emitViewChange()
+  showNotice('已显示全图')
+}
+function resetView() {
+  if (loadState.value !== 'ready') return
+  if (props.initialScale != null) centerAtScale(props.initialScale, props.initialCenter.x, props.initialCenter.y)
+  else fitToContainer()
+  syncBuffered()
+  emitViewChange()
+  showNotice('已恢复初始视图')
 }
 
 // ---- lifecycle ----
@@ -426,149 +490,128 @@ onBeforeUnmount(() => {
   disposed = true
   copyRequest++
   clearTimeout(feedbackTimer)
+  clearTimeout(noticeTimer)
   window.removeEventListener('keydown', onEscape)
   resizeObserver?.disconnect()
   cancelPan()
 })
 
-watch(() => props.imageSrc, () => {
-  naturalSize.value = { w: 0, h: 0 }
-  setCoordinatePicking(false)
-})
-
-watch(() => [props.origin.x, props.origin.y], () => {
-  configure({
-    originX: props.origin.x,
-    originY: props.origin.y,
-    imageW: naturalSize.value.w,
-    imageH: naturalSize.value.h,
-    containerW: containerRef.value?.getBoundingClientRect().width || 0,
-    containerH: containerRef.value?.getBoundingClientRect().height || 0,
-    boundaryMargin: props.boundaryMargin,
-  })
-})
+watch(() => props.imageSrc, prepareImage)
+watch(() => [props.origin.x, props.origin.y, props.boundaryMargin], () => measureAndFit(false))
+watch(() => props.annotations, () => {
+  if (selectedId.value != null && !props.annotations.flat().some(a => a.id === selectedId.value && isActionableAnnotation(a))) selectAnnotation(null)
+}, { deep: true })
 
 // ---- public API (exposed for parent ref usage) ----
 defineExpose({
-  zoomIn, zoomOut, resetView,
+  zoomIn, zoomOut, resetView, fitView, retryImage,
   userToScreen, screenToUser,
   getScale: () => state.scale,
 })
 </script>
 
 <template>
-  <div class="cmap-root" :style="{ width, height }">
-    <div
-      ref="containerRef"
-      class="cmap-container"
+  <div class="cmap-root" :data-theme="theme" :style="{ width, height }">
+    <div ref="containerRef" class="cmap-container"
       :class="{ 'cmap-container--picking': pickingCoordinates, 'cmap-container--panning': pan?.moved }"
-      @pointerdown="onPointerDown"
-      @pointermove="onPointerMoveContainer"
-      @contextmenu="onContextMenu"
-      @pointerleave="onPointerLeaveContainer"
-      @wheel="onWheel"
-    >
-      <!-- transformed image world (GPU-composited) -->
-      <div class="cmap-world" :style="{ transform: imageTransform }">
-        <img
-          ref="imageRef"
-          class="cmap-image"
-          :class="{ 'cmap-image--smooth': !pixelated }"
-          :src="imageSrc"
-          :alt="imageAlt"
-          draggable="false"
-          @load="onImageLoad"
-        />
+      :aria-busy="loadState === 'loading'" :aria-label="imageAlt"
+      @pointerdown="onPointerDown" @pointermove="onPointerMoveContainer" @pointerleave="onPointerLeaveContainer"
+      @contextmenu="onContextMenu" @wheel="onWheel">
+      <div class="cmap-world" :style="{ transform: imageTransform, visibility: loadState === 'ready' ? 'visible' : 'hidden' }">
+        <img :key="imageAttempt" ref="imageRef" class="cmap-image" :class="{ 'cmap-image--smooth': !pixelated }"
+          :src="imageSrc" :alt="imageAlt" draggable="false" @load="onImageLoad" @error="onImageError" />
       </div>
 
-      <!-- labels: native HTML in SCREEN space, positioned each frame from
-           buffered transform. Never lives inside a scaled element => crisp.
-           JS-driven position, NOT CSS transform. Per-level zoom gating. -->
       <div v-if="positionedLabels.length" class="cmap-labels">
-        <div
-          v-for="a in positionedLabels"
-          :key="a.id"
-          class="cmap-label"
-          :style="{
-            left: a.sx + 'px',
-            top: a.sy + 'px',
-            fontSize: a.resolvedStyle.fontSize + 'px',
-            fontWeight: a.resolvedStyle.fontWeight,
-            color: a.resolvedStyle.color,
-            '-webkit-text-stroke': a.resolvedStyle.stroke,
-            textShadow: a.resolvedStyle.textShadow,
-          }"
-          data-map-label
-          @click.stop="onAnnotationClick(a)"
-          @mouseenter="onAnnotationHover(a, $event)"
-        >
-          <div
-            v-if="resolveIcon(a.icon) || (a.icon && typeof a.icon === 'string')"
-            class="cmap-label-icon-wrap"
-            :style="{
-              background: a.resolvedStyle.iconBg ?? '#fff',
-              '--icon-color': a.resolvedStyle.iconColor ?? '#1a1a1a',
-            }"
-          >
-            <component
-              v-if="resolveIcon(a.icon)"
-              :is="resolveIcon(a.icon).component"
-              v-bind="resolveIcon(a.icon).props"
-              class="cmap-label-icon"
-            />
-            <img
-              v-else-if="a.icon && typeof a.icon === 'string'"
-              class="cmap-label-icon"
-              :src="a.icon"
-              alt=""
-            />
+        <component :is="!isActionableAnnotation(a) ? 'span' : annotationUrl(a) ? 'a' : 'button'" v-for="a in positionedLabels" :key="a.id"
+          class="cmap-label" :class="{ 'cmap-label--interactive': isActionableAnnotation(a), 'cmap-label--selected': selectedId === a.id }"
+          :type="isActionableAnnotation(a) && !annotationUrl(a) ? 'button' : undefined"
+          :href="isActionableAnnotation(a) && !pickingCoordinates ? annotationUrl(a) : undefined"
+          :target="annotationUrl(a) ? a.target : undefined" :rel="annotationUrl(a) ? 'noopener noreferrer' : undefined"
+          :data-map-action="isActionableAnnotation(a) ? '' : undefined"
+          :tabindex="pickingCoordinates || !isActionableAnnotation(a) ? -1 : 0"
+          :aria-pressed="!isActionableAnnotation(a) || annotationUrl(a) ? undefined : selectedId === a.id"
+          :aria-label="!isActionableAnnotation(a) ? undefined : a.text?.replaceAll('\n', ' ')"
+          :disabled="isActionableAnnotation(a) && !annotationUrl(a) && pickingCoordinates ? true : undefined"
+          :aria-disabled="isActionableAnnotation(a) && pickingCoordinates ? true : undefined"
+          :style="{ left: a.sx + 'px', top: a.sy + 'px', fontSize: a.resolvedStyle.fontSize + 'px',
+            fontWeight: a.resolvedStyle.fontWeight, color: a.resolvedStyle.color,
+            '-webkit-text-stroke': a.resolvedStyle.stroke, textShadow: a.resolvedStyle.textShadow }"
+          data-map-label @dragstart.prevent @click.stop="onAnnotationClick(a, $event)" @mouseenter="onAnnotationHover(a, $event)">
+          <span v-if="resolveIcon(a.icon) || (a.icon && typeof a.icon === 'string')" class="cmap-label-icon-wrap"
+            :style="{ background: a.resolvedStyle.iconBg ?? 'var(--cmap-icon-bg)', '--icon-color': a.resolvedStyle.iconColor ?? 'var(--cmap-icon-color)' }">
+            <component v-if="resolveIcon(a.icon)" :is="resolveIcon(a.icon).component" v-bind="resolveIcon(a.icon).props" class="cmap-label-icon" />
+            <img v-else class="cmap-label-icon" :src="a.icon" alt="" draggable="false" />
+          </span>
+          <span v-for="(line, idx) in (a.text || '').split('\n')" :key="idx" class="cmap-label-line">{{ line }}</span>
+        </component>
+      </div>
+
+      <div v-if="loadState !== 'ready'" class="cmap-load-state" data-map-ui @pointerdown.stop @click.stop @wheel.stop>
+        <template v-if="loadState === 'loading'">
+          <span class="cmap-spinner" aria-hidden="true" />
+          <div role="status"><strong>正在加载地图</strong><p>大图可能需要稍等片刻</p></div>
+        </template>
+        <template v-else>
+          <span class="cmap-state-icon" aria-hidden="true">!</span>
+          <div role="alert"><strong>地图加载失败</strong><p>图片可能无法访问或格式不受支持，请检查后重试。</p></div>
+          <button type="button" class="cmap-retry" @click="retryImage">重新加载 <span aria-hidden="true">↻</span></button>
+        </template>
+      </div>
+
+      <div v-if="loadState === 'ready' && !pickingCoordinates && !selectedAnnotation && !hasUsedTouch" class="cmap-touch-help" aria-hidden="true">
+        单指移动 · 双指缩放<span>单手缩放：双击后按住上下滑动</span>
+      </div>
+      <div v-if="loadState === 'ready'" class="cmap-topline">
+        <Transition name="cmap-feedback" mode="out-in">
+          <div v-if="pickingCoordinates" key="picker" class="cmap-picker-status" :data-status="copyFeedback?.status"
+            data-map-ui @pointerdown.stop @click.stop @wheel.stop @contextmenu.stop>
+            <span class="cmap-status-dot" aria-hidden="true" />
+            <div><span role="status" aria-live="polite" aria-atomic="true">{{ pickerMessage }}</span>
+              <input v-if="copyFeedback?.status === 'error'" class="cmap-picker-fallback" :value="copyFeedback.text"
+                readonly aria-label="待复制的地图坐标" @focus="$event.target.select()" @click="$event.target.select()" />
+            </div>
           </div>
-          <span
-            v-for="(line, idx) in (a.text || '').split('\n')"
-            :key="idx"
-            class="cmap-label-line"
-          >{{ line }}</span>
-        </div>
+          <div v-else-if="selectedAnnotation" key="selection" class="cmap-selection" data-map-ui
+            @pointerdown.stop @click.stop @wheel.stop @contextmenu.stop>
+            <div role="status" aria-live="polite"><strong>{{ selectedAnnotation.text.replaceAll('\n', ' ') }}</strong>
+              <span>x {{ selectedAnnotation.x }}<i />y {{ selectedAnnotation.y }}</span></div>
+            <button class="cmap-btn cmap-btn--close" type="button" aria-label="取消选择" @click="selectAnnotation(null)">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m7 7 10 10M17 7 7 17" /></svg>
+            </button>
+          </div>
+          <div v-else-if="showCoordinate && computedPointerUser" key="coordinate" class="cmap-coordinate">
+            <span>x <b>{{ computedPointerUser.x }}</b></span><i /><span>y <b>{{ computedPointerUser.y }}</b></span>
+          </div>
+        </Transition>
       </div>
+      <div v-if="pickingCoordinates && pickerPointer && !pan?.moved" class="cmap-picker-hint" :style="pickerHintStyle" aria-hidden="true">点击复制坐标</div>
+      <Transition name="cmap-feedback"><div v-if="notice" class="cmap-notice" role="status">{{ notice }}</div></Transition>
 
-      <!-- live cursor coordinate readout (top-left), hideable via prop -->
-      <div v-if="showCoordinate && computedPointerUser && !pickingCoordinates" class="cmap-coordinate">
-        x: {{ computedPointerUser.x }} &nbsp; y: {{ computedPointerUser.y }}
-      </div>
-
-      <div v-if="pickingCoordinates" class="cmap-picker-status" data-map-ui
-        :class="{ 'cmap-picker-status--error': copyFeedback?.status === 'error' }"
+      <div class="cmap-controls" role="group" aria-label="地图工具" data-map-ui
         @pointerdown.stop @click.stop @wheel.stop @contextmenu.stop>
-        <span role="status" aria-live="polite" aria-atomic="true">{{ pickerMessage }}</span>
-        <input v-if="copyFeedback?.status === 'error'" class="cmap-picker-fallback"
-          :value="copyFeedback.text" readonly aria-label="待复制的地图坐标"
-          @focus="$event.target.select()" @click="$event.target.select()" />
-      </div>
-      <div v-if="pickingCoordinates && pickerPointer && !pan?.moved" class="cmap-picker-hint"
-        :style="pickerHintStyle" aria-hidden="true">点击复制坐标</div>
-
-      <!-- UI events never start a map gesture. -->
-      <div class="cmap-controls" role="group" aria-label="map controls" data-map-ui
-        @pointerdown.stop @click.stop @wheel.stop @contextmenu.stop>
-        <button type="button" class="cmap-btn cmap-btn--picker"
-          :class="{ 'cmap-btn--selected': pickingCoordinates }"
-          :aria-pressed="pickingCoordinates" aria-label="取坐标"
-          :title="pickingCoordinates ? '退出取坐标（Esc）' : '取坐标'"
-          @click="setCoordinatePicking(!pickingCoordinates)">
-          <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><circle cx="12" cy="12" r="7" /><path d="M12 2v5m0 10v5M2 12h5m10 0h5" /></svg>
-          <span>取坐标</span>
-        </button>
-        <button type="button" class="cmap-btn" @click="zoomIn" aria-label="zoom in">
-          <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path d="M11 5h2v6h6v2h-6v6h-2v-6H5v-2h6z" fill="currentColor" /></svg>
-        </button>
-        <button type="button" class="cmap-btn" @click="zoomOut" aria-label="zoom out">
-          <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path d="M5 11h14v2H5z" fill="currentColor" /></svg>
-        </button>
-        <button type="button" class="cmap-btn" @click="resetView" aria-label="reset view">
-          <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path d="M3 11.5L12 4l9 7.5V20a1 1 0 0 1-1 1h-5v-6h-6v6H4a1 1 0 0 1-1-1z" fill="currentColor" /></svg>
-        </button>
+        <span class="cmap-control" :data-tooltip="pickingCoordinates ? '退出取坐标 · Esc' : '取坐标'">
+          <button type="button" class="cmap-btn cmap-btn--picker" :class="{ 'cmap-btn--selected': pickingCoordinates }"
+            :aria-pressed="pickingCoordinates" aria-label="取坐标" :disabled="loadState !== 'ready'" @click="setCoordinatePicking(!pickingCoordinates)">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="6" /><path d="M12 2v5m0 10v5M2 12h5m10 0h5" /></svg><span>取坐标</span>
+          </button>
+        </span>
+        <span class="cmap-divider" aria-hidden="true" />
+        <span class="cmap-control" :data-tooltip="loadState !== 'ready' ? '地图尚未就绪' : canZoomOut ? '缩小' : '已到最小倍率'">
+          <button type="button" class="cmap-btn" aria-label="缩小" :disabled="!canZoomOut" @click="zoomOut"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14" /></svg></button>
+        </span>
+        <output class="cmap-scale" aria-label="当前缩放倍率" title="100% 表示底图原始像素大小">{{ loadState === 'ready' ? zoomPercent : '—' }}</output>
+        <span class="cmap-control" :data-tooltip="loadState !== 'ready' ? '地图尚未就绪' : canZoomIn ? '放大' : '已到最大倍率'">
+          <button type="button" class="cmap-btn" aria-label="放大" :disabled="!canZoomIn" @click="zoomIn"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14" /></svg></button>
+        </span>
+        <span class="cmap-divider" aria-hidden="true" />
+        <span class="cmap-control" data-tooltip="显示全图">
+          <button type="button" class="cmap-btn" aria-label="显示全图" :disabled="loadState !== 'ready'" @click="fitView"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 3H3v5m13-5h5v5M3 16v5h5m13-5v5h-5" /></svg></button>
+        </span>
+        <span class="cmap-control" data-tooltip="恢复初始视图">
+          <button type="button" class="cmap-btn" aria-label="恢复初始视图" :disabled="loadState !== 'ready'" @click="resetView"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 10a9 9 0 1 1 2.3 8M3 4v6h6" /></svg></button>
+        </span>
       </div>
     </div>
   </div>
 </template>
-
