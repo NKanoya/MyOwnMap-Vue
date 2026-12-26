@@ -100,19 +100,34 @@ export function useMapTransform() {
   function centerAtScale(scale, userX, userY) {
     if (!state.imageW || !state.imageH || !state.containerW || !state.containerH) return
     const { px, py } = userToImage(userX, userY)
-    state.scale = scale
-    state.offsetX = state.containerW / 2 - px * scale
-    state.offsetY = state.containerH / 2 - py * scale
+    state.scale = clampScale(scale)
+    state.offsetX = state.containerW / 2 - px * state.scale
+    state.offsetY = state.containerH / 2 - py * state.scale
+    clampOffset()
+  }
+
+  function maxScale() {
+    return Math.max(50, fitScale())
+  }
+
+  function clampScale(scale) {
+    return Number.isFinite(scale) && scale > 0
+      ? Math.min(maxScale(), Math.max(fitScale(), scale)) : fitScale()
   }
 
   // zoom while keeping the screen point (anchorX, anchorY) fixed; clamp scale to
   // never go below fitScale (whole image stays at least covering the container)
   function zoomAt(anchorX, anchorY, factor) {
-    const min = fitScale()
-    const next = Math.min(50, Math.max(min, state.scale * factor))
+    transformGesture(anchorX, anchorY, anchorX, anchorY, factor)
+  }
+
+  // Apply pinch translation and scaling together, with one boundary clamp.
+  function transformGesture(fromX, fromY, toX, toY, factor) {
+    if (!state.imageW || !state.imageH || !Number.isFinite(factor) || factor <= 0) return
+    const next = clampScale(state.scale * factor)
     const ratio = next / state.scale
-    state.offsetX = anchorX - (anchorX - state.offsetX) * ratio
-    state.offsetY = anchorY - (anchorY - state.offsetY) * ratio
+    state.offsetX = toX - (fromX - state.offsetX) * ratio
+    state.offsetY = toY - (fromY - state.offsetY) * ratio
     state.scale = next
     clampOffset()
   }
@@ -143,8 +158,10 @@ export function useMapTransform() {
     fitToContainer,
     centerAtScale,
     fitScale,
+    maxScale,
     clampOffset,
     zoomAt,
+    transformGesture,
     zoomBy,
     panBy,
     reset,
