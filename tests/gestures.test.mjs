@@ -1,0 +1,108 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import { createMapGestures } from '../src/composables/mapGestures.js'
+import { useMapTransform } from '../src/composables/useMapTransform.js'
+import { annotationUrl, isActionableAnnotation } from '../src/composables/mapAnnotation.js'
+
+const p = (id, x, y, timeStamp = 0, extra = {}) => ({ pointerId: id, clientX: x, clientY: y, timeStamp, pointerType: 'touch', button: 0, ...extra })
+const close = (a, b) => assert.ok(Math.abs(a - b) < 1e-7, `${a} ≈ ${b}`)
+function setup() {
+  const map = useMapTransform()
+  map.configure({ imageW: 4000, imageH: 3000, containerW: 800, containerH: 600 })
+  map.centerAtScale(1, 2000, 1500)
+  const taps = []
+  const gesture = createMapGestures({ panBy: map.panBy, transformGesture: map.transformGesture, onTap: e => taps.push(e), onChange() {} })
+  return { map, gesture, taps }
+}
+test('labels require an explicit URL or callback; interactive:true alone does not opt in', () => {
+  assert.equal(isActionableAnnotation({}), false)
+  assert.equal(isActionableAnnotation({ interactive: true }), false)
+  assert.equal(isActionableAnnotation({ url: '  ' }), false)
+  assert.equal(isActionableAnnotation({ url: '/wiki/garden' }), true)
+  assert.equal(isActionableAnnotation({ onClick() {} }), true)
+  assert.equal(isActionableAnnotation({ url: '/wiki/garden', interactive: false }), false)
+  assert.equal(annotationUrl({ url: ' javascript:alert(1)' }), null)
+})
+test('two fingers zoom around their midpoint while translating together', () => {
+  const { map, gesture, taps } = setup()
+  const anchor = map.screenToUser(400, 300)
+  gesture.down(p(1, 300, 300))
+  gesture.down(p(2, 500, 300))
+  gesture.move(p(1, 250, 340))
+  gesture.move(p(2, 650, 340))
+  close(map.state.scale, 2)
+  const after = map.screenToUser(450, 340)
+  close(after.ux, anchor.ux)
+  close(after.uy, anchor.uy)
+  gesture.up(p(1, 250, 340))
+  gesture.up(p(2, 650, 340))
+  assert.equal(taps.length, 0)
+  assert.equal(gesture.suppressClick, true)
+})
+test('lifting one finger resumes single-finger panning without a jump or a tap', () => {
+  const { map, gesture, taps } = setup()
+  gesture.down(p(1, 300, 300))
+  gesture.down(p(2, 500, 300))
+  gesture.move(p(2, 600, 300))
+  gesture.up(p(2, 600, 300))
+  const x = map.state.offsetX
+  gesture.move(p(1, 320, 300))
+  close(map.state.offsetX - x, 20)
+  gesture.up(p(1, 320, 300))
+  assert.equal(taps.length, 0)
+  gesture.down(p(1, 320, 300, 1000))
+  gesture.up(p(1, 320, 300, 1020))
+  assert.equal(taps.length, 1)
+})
+test('small movement is a tap; drag, cancellation and final-up displacement suppress it', () => {
+  const { gesture, taps } = setup()
+  gesture.down(p(1, 300, 300))
+  gesture.up(p(1, 302, 301, 10))
+  assert.equal(taps.length, 1)
+  gesture.down(p(1, 300, 300, 500))
+  gesture.up(p(1, 330, 300, 550))
+  assert.equal(taps.length, 1)
+  gesture.down(p(1, 300, 300, 1000))
+  gesture.cancel(p(1, 300, 300))
+  gesture.up(p(1, 300, 300, 1050))
+  assert.equal(taps.length, 1)
+  assert.equal(gesture.active, false)
+})
+test('double tap zooms in and double tap-hold-drag supports one-thumb zoom', () => {
+  const { map, gesture, taps } = setup()
+  gesture.down(p(1, 400, 300, 0))
+  gesture.up(p(1, 400, 300, 30))
+  gesture.down(p(1, 400, 300, 160))
+  gesture.up(p(1, 400, 300, 190))
+  close(map.state.scale, 2)
+  assert.equal(taps.length, 1)
+  gesture.down(p(1, 400, 300, 1000))
+  gesture.up(p(1, 400, 300, 1030))
+  gesture.down(p(1, 400, 300, 1160))
+  gesture.move(p(1, 400, 250, 1200))
+  gesture.up(p(1, 400, 250, 1250))
+  close(map.state.scale, 2 * Math.exp(.5))
+  assert.equal(taps.length, 2)
+})
+test('coordinate picking and actionable labels can opt out of double-tap zoom', () => {
+  const { map, gesture, taps } = setup()
+  for (const time of [0, 100]) {
+    gesture.down(p(1, 400, 300, time, { quickZoom: false }))
+    gesture.up(p(1, 400, 300, time + 20))
+  }
+  close(map.state.scale, 1)
+  assert.equal(taps.length, 2)
+})
+test('three fingers, cancelled pointers and a later new gesture remain usable', () => {
+  const { map, gesture, taps } = setup()
+  gesture.down(p(1, 300, 300))
+  gesture.down(p(2, 500, 300))
+  gesture.down(p(3, 600, 300))
+  gesture.cancel(p(2, 500, 300))
+  gesture.move(p(3, 650, 300))
+  assert.ok(Number.isFinite(map.state.scale))
+  gesture.cancel()
+  gesture.down(p(4, 400, 300, 1000))
+  gesture.up(p(4, 400, 300, 1020))
+  assert.equal(taps.length, 1)
+})

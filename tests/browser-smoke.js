@@ -1,0 +1,105 @@
+import { createApp, h, nextTick } from 'vue'
+import MyOwnMap from '../src/components/MyOwnMap.vue'
+import '../src/styles.css'
+
+const lines = []
+const output = document.querySelector('#results')
+const tick = async () => { await nextTick(); await new Promise(resolve => requestAnimationFrame(resolve)) }
+async function waitFor(condition) {
+  const deadline = performance.now() + 2000
+  while (!condition()) {
+    if (performance.now() > deadline) throw new Error('Timed out waiting for UI feedback')
+    await tick()
+  }
+}
+const check = (condition, message) => { if (!condition) throw new Error(message); lines.push(`PASS ${message}`) }
+let map, loaded
+const ready = new Promise(resolve => { loaded = resolve })
+let callbacks = 0
+let emitted = 0
+const writes = []
+Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { async writeText(text) { writes.push(text) } } })
+const imageSrc = `data:image/svg+xml,${encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="2000" height="1500"/>')}`
+createApp({
+  render: () => h(MyOwnMap, {
+    ref: value => { map = value }, imageSrc, width: '800px', height: '500px',
+    origin: { x: 1000, y: 750 }, initialScale: 1,
+    annotations: [
+      { id: 1, x: -120, y: -100, text: 'Plain' },
+      { id: 2, x: 0, y: 0, text: 'Callback', onClick() { callbacks++ } },
+      { id: 3, x: 120, y: 100, text: 'Link', url: '#destination' },
+    ],
+    onReady() { loaded?.() }, onAnnotationClick() { emitted++ },
+  }),
+}).mount('#app')
+
+await ready
+await tick()
+const container = document.querySelector('.cmap-container')
+const plain = document.querySelector('.cmap-label:nth-child(1)')
+const callback = document.querySelector('.cmap-label:nth-child(2)')
+const link = document.querySelector('.cmap-label:nth-child(3)')
+const click = target => target.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, detail: 1 }))
+const fire = (target, type, id, x, y, pointerType = 'touch') => {
+  const r = container.getBoundingClientRect()
+  target.dispatchEvent(new PointerEvent(type, { bubbles: true, cancelable: true, pointerId: id, pointerType,
+    clientX: r.left + x, clientY: r.top + y, button: 0, isPrimary: id === 1 }))
+}
+try {
+  check(plain.tagName === 'SPAN' && getComputedStyle(plain).pointerEvents === 'none', 'plain label has no action even with parent event listener')
+  check(callback.tagName === 'BUTTON' && link.tagName === 'A', 'callbacks use buttons and URLs use native links')
+  click(plain)
+  check(callbacks === 0 && emitted === 0, 'plain labels never emit activation')
+  click(callback)
+  await tick()
+  check(callbacks === 1 && emitted === 1, 'callback and activation event each fire exactly once')
+  check(getComputedStyle(callback).textDecorationLine === 'none' && getComputedStyle(callback).backgroundColor === 'rgba(0, 0, 0, 0)', 'selection adds no label underline or background')
+  fire(callback, 'pointerdown', 1, 400, 250, 'mouse')
+  fire(container, 'pointermove', 1, 425, 270, 'mouse')
+  fire(callback, 'pointerup', 1, 425, 270, 'mouse')
+  click(callback)
+  check(callbacks === 1, 'dragging an actionable label never runs its callback')
+  map.resetView()
+  const anchor = map.screenToUser(400, 250)
+  fire(container, 'pointerdown', 1, 300, 250)
+  fire(container, 'pointerdown', 2, 500, 250)
+  fire(container, 'pointermove', 1, 250, 290)
+  fire(container, 'pointermove', 2, 650, 290)
+  check(Math.abs(map.getScale() - 2) < 1e-6, 'two non-primary/primary touch pointers produce pinch zoom')
+  const after = map.screenToUser(450, 290)
+  check(Math.abs(anchor.ux - after.ux) < 1e-6 && Math.abs(anchor.uy - after.uy) < 1e-6, 'pinch midpoint remains anchored during translation')
+  fire(container, 'pointerup', 2, 650, 290)
+  const x = map.userToScreen(0, 0).sx
+  fire(container, 'pointermove', 1, 270, 290)
+  check(Math.abs(map.userToScreen(0, 0).sx - x - 20) < 1e-6, 'one remaining finger immediately continues panning')
+  fire(container, 'pointerup', 1, 270, 290)
+  check(click(link) === false, 'pinch suppresses accidental link navigation')
+  fire(link, 'pointerdown', 1, 400, 250, 'mouse')
+  fire(link, 'pointerup', 1, 400, 250, 'mouse')
+  link.click()
+  await tick()
+  check(location.hash === '#destination', 'a deliberate URL activation follows its link')
+  document.querySelector('.cmap-btn--picker').click()
+  await tick()
+  const scale = map.getScale()
+  fire(container, 'pointerdown', 1, 300, 250)
+  fire(container, 'pointerdown', 2, 500, 250)
+  fire(container, 'pointermove', 2, 550, 250)
+  fire(container, 'pointerup', 2, 550, 250)
+  fire(container, 'pointerup', 1, 300, 250)
+  check(writes.length === 0 && map.getScale() > scale, 'picker mode supports pinch without copying')
+  fire(container, 'pointerdown', 1, 400, 250)
+  fire(container, 'pointerup', 1, 400, 250)
+  await tick()
+  check(writes.length === 1, 'fresh single tap after pinch copies one coordinate')
+  await waitFor(() => document.querySelector('.cmap-picker-status')?.dataset.status === 'success')
+  check(document.querySelector('.cmap-picker-status').dataset.status === 'success', 'copy result appears in the UI')
+  const beforePick = callbacks
+  click(callback)
+  check(callbacks === beforePick, 'picker mode suppresses label actions')
+  output.dataset.result = 'passed'
+  output.textContent = `${lines.join('\n')}\n\n${lines.length} browser checks passed.`
+} catch (error) {
+  output.dataset.result = 'failed'
+  output.textContent = `${lines.join('\n')}\nFAIL ${error.stack}`
+}
