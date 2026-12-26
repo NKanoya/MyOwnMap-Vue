@@ -129,6 +129,8 @@ from the origin" on the underlying image.
 | `showCoordinate` | `Boolean` | `true` | Show the live cursor coordinate readout. |
 | `coordinatePrecision` | `Number` | `1` | Decimal places in the readout. |
 | `debug` | `Boolean` | `false` | While coordinate picking is active, right click also copies `x: %d, y: %d, visible: %.2f` (coords + scale). Does not automatically enable picking. |
+| `theme` | `"light" \| "dark" \| "auto"` | `"light"` | Control theme; image colors stay unchanged. |
+| `selectedAnnotationId` | `string \| number \| null` | `undefined` | Controlled selection; omit for internal state. |
 
 ### Coordinate picking
 
@@ -137,6 +139,72 @@ Use the **取坐标** (Pick coordinates) toolbar button to enter or leave coordi
 The map shows copy success and failure. If clipboard access is unavailable or denied, a read-only field lets you select and copy the coordinates manually. Clipboard access normally requires HTTPS or localhost and browser permission. Touch devices show the mode instruction without requiring a hover cursor.
 
 Toolbar and feedback controls do not trigger map gestures. Labels can be dragged to pan; their existing click events continue to work when not picking, while picking temporarily suppresses annotation interactions and copies the actual pointer position instead.
+
+### View controls, loading and selection
+
+The toolbar displays the natural-image zoom percentage: 100% means one image
+pixel per CSS pixel. **Show full map** fits the whole image; **Restore initial
+view** applies `initialScale` and `initialCenter` again (or fits when unset).
+Zoom buttons are disabled at the limits. Image loading displays a status;
+failures display a retry button. Gestures and controls wait until the image is ready.
+
+Labels are display-only by default. Only a non-empty `url` or an `onClick`
+function opts a label into hover, press, keyboard activation and selection.
+A parent `annotation-click` listener or `interactive: true` alone does not
+make ordinary labels actionable. `interactive: false` can disable a configured action.
+
+```js
+const annotations = [
+  { id: 1, x: 0, y: 0, text: 'Display only' },
+  { id: 2, x: 100, y: 50, text: 'Open article', url: '/wiki/garden' },
+  { id: 3, x: 200, y: 80, text: 'Show details', onClick: (annotation, event) => openDetails(annotation) },
+]
+```
+
+URLs render as native links (optional `target`); callbacks render as buttons.
+If both are supplied, the callback runs before normal link navigation and can
+cancel it with `event.preventDefault()`. Buttons support Enter and Space;
+links support Enter. Display-only labels pass gestures through to the map.
+Feedback is limited to subtle opacity; selection adds no background, border,
+brightness filter or underline to the label. Keyboard focus stays visible.
+A selected label shows a compact coordinate summary. Click empty map space,
+its dismiss button, or press Escape while the map has focus to clear selection.
+Use `v-model:selectedAnnotationId` for controlled selection; otherwise selection
+is stored internally. Dragging and multitouch never activate a label.
+
+### Touch navigation
+
+- Drag with one finger to pan. Pinch with two fingers to zoom around their midpoint;
+  move both fingers together to pan at the same time.
+- Lift one finger to continue panning with the other without restarting the gesture.
+- Double-tap empty map space to zoom in. For one-thumb zoom, double-tap and hold
+  the second touch, then drag upward to zoom in or downward to zoom out.
+- Coordinate picking disables double-tap zoom so every fresh tap can copy a point.
+  Panning and pinching remain available and do not copy or activate labels.
+- Touch cancellation and lost window focus clear the gesture. Controls and
+  actionable-label hit areas are at least 44px for coarse pointers.
+
+### Control themes
+
+`theme="light"` (default), `theme="dark"`, or `theme="auto"` changes controls
+without recoloring the image or overriding annotation style groups. Override
+CSS variables on the component for host integration:
+
+```vue
+<MyOwnMap theme="dark" style="--cmap-accent: #8ab4ff; --cmap-radius: 16px" ... />
+```
+
+| CSS variable | Purpose |
+| --- | --- |
+| `--cmap-bg`, `--cmap-surface` | Canvas and control backgrounds |
+| `--cmap-text`, `--cmap-muted`, `--cmap-border` | Control text and separators |
+| `--cmap-accent`, `--cmap-accent-soft` | Focus and selected states |
+| `--cmap-hover`, `--cmap-active` | Button feedback |
+| `--cmap-radius`, `--cmap-control-size` | Canvas radius and control size |
+
+Controls use 44px targets for coarse pointers, tooltips for hover and focus,
+and reduced motion when requested by the system. The map owns gestures inside
+its canvas; cooperative page scrolling remains a separate option for future work.
 
 ### annotations
 
@@ -148,6 +216,10 @@ type Annotation = {
   text: string           // label text; use \n for multi-line (each line is centered)
   visible?: number       // 0 / unset = always · < 0 = never · > 0 = scale >= value
   style?: number         // index into the component's `styles` prop (default -1)
+  url?: string           // opts into native link behavior
+  target?: string        // link target, e.g. _blank
+  onClick?: (annotation: Annotation, event: MouseEvent) => void
+  interactive?: boolean  // false disables an action; true alone does not opt in
   icon?: string | object // image URL, or a descriptor passed to `icons()` (e.g. {lucide:'Home'})
 }
 ```
@@ -218,13 +290,12 @@ const annotations = [
 | Event | Payload | When |
 |-------|---------|------|
 | `view-change` | `{ scale, offsetX, offsetY, visibleUserRect }` | Every pan / zoom. `visibleUserRect` is `{ x, y, w, h }` of the currently visible user-space rectangle — handy for your own dynamic annotations. |
-| `annotation-click` | `annotation` | Reserved — a label was clicked. |
-| `annotation-hover` | `(annotation, mouseEvent)` | Reserved — pointer entered a label. |
-| `ready` | — | Reserved — initial layout complete. |
+| `annotation-click` | `annotation` | An interactive label is activated by click or keyboard. |
+| `annotation-hover` | `(annotation, mouseEvent)` | Pointer enters an interactive label. |
+| `ready` | None | Each successfully loaded image is initialized, including retries. |
+| `error` | `{ imageSrc }` | The image fails to load or decode. The browser does not expose a precise network failure reason here. |
+| `update:selectedAnnotationId` | `string \| number \| null` | Selection changes; used by `v-model:selectedAnnotationId`. |
 
-`annotation-click` / `annotation-hover` / `ready` are reserved hooks: they fire with
-the right payload but carry no built-in behavior, so you can wire them up later
-without an API change.
 
 ---
 
@@ -241,6 +312,8 @@ const map = ref(null)
 map.value.zoomIn()                  // +25% at view center
 map.value.zoomOut()                 // -20% at view center
 map.value.resetView()               // restore initial view
+map.value.fitView()                 // show the whole image
+map.value.retryImage()              // retry loading the current image
 map.value.getScale()                // → current scale factor
 map.value.userToScreen(ux, uy)      // → { sx, sy }
 map.value.screenToUser(sx, sy)      // → { ux, uy }
@@ -252,12 +325,28 @@ map.value.screenToUser(sx, sy)      // → { ux, uy }
 
 ```sh
 npm install
-npm run dev
+npm run dev         # interactive demo
+npm test            # transform, gesture and interaction-rule tests
+npm run build       # demo -> dist-demo/
+npm run preview     # preview dist-demo/
+npm run build:lib   # library -> dist/
+npm pack --dry-run  # rebuild and inspect the npm package; does not publish
 ```
 
-The demo in `src/App.vue` mixes three annotation levels and exposes the
-threshold sliders + a bold toggle so you can exercise every prop live. Drop a
-test image under `public/maps/` and point the demo's `imageSrc` at it.
+`src/App.vue` uses the original local image at `public/maps/test.png`, with
+its original annotation coordinates, text, visibility thresholds, styles, and
+icon resolver. The image is local and git-ignored; select a local image if it
+is unavailable. The demo includes control themes, click feedback, and a failure
+example. Restore the original test map to return from the failure example.
+Control themes do not recolor the image or restyle the annotations. Garden
+explicitly configures `onClick` for demonstration; the other labels stay display-only.
+Open `/tests/browser-smoke.html` through the dev server for automated DOM/pointer
+regression checks (synthetic events, not real-device touch input).
+
+The npm file allowlist excludes the demo, tests, public maps, and development
+tools. `prepack` rebuilds the library before packaging or publishing. Only library
+JavaScript/CSS/types, documentation, and license are shipped; Vue stays external.
+
 
 ---
 

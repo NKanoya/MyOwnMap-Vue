@@ -130,18 +130,71 @@ const annotations = [
 | `showCoordinate` | `Boolean` | `true` | 是否显示光标的实时坐标读数。 |
 | `coordinatePrecision` | `Number` | `1` | 坐标读数的小数位数。 |
 | `debug` | `Boolean` | `false` | 取坐标模式内，右键额外复制坐标与缩放比例；不会自动开启取坐标。 |
+| `theme` | `"light" \| "dark" \| "auto"` | `"light"` | 控件主题，底图颜色不变。 |
+| `selectedAnnotationId` | `string \| number \| null` | `undefined` | 可控选择，省略时由内部维护。 |
+
+### 视图控制与加载状态
+
+工具栏显示相对底图原始像素的缩放百分比，100% 表示 1 个底图像素对应 1 个 CSS 像素。**显示全图**让整张图适应容器；**恢复初始视图**重新应用 `initialScale` 与 `initialCenter`，未指定时显示全图。倍率到达边界时，对应缩放按钮禁用。
+
+底图加载时显示等待状态；加载失败时显示概述和重试入口。浏览器不会提供具体的网络错误原因，因此提示不会推断为某一种故障。图片就绪前禁用地图操作，成功加载后发出 `ready`。
+
+### 标注交互与选择
+
+**默认仅展示；标注必须明确配置非空 `url` 或 `onClick` 函数，才启用点击、悬停、按下与键盘反馈。** 父组件监听 `annotation-click`、或只写 `interactive: true`，不会使普通标注变成按钮。`interactive: false` 可关闭已经配置的动作。
+
+```js
+const annotations = [
+  { id: 1, x: 0, y: 0, text: '仅展示' },
+  { id: 2, x: 100, y: 50, text: '打开文章', url: '/wiki/garden' },
+  { id: 3, x: 200, y: 80, text: '查看详情', onClick: (annotation, event) => openDetails(annotation) },
+]
+```
+
+URL 使用原生链接，可通过 `target` 指定打开方式；回调使用按钮。两者同时配置时，先调用回调，再执行默认链接跳转，回调可通过 `event.preventDefault()` 阻止跳转。按钮支持 Enter 和空格，链接支持 Enter。仅展示标注不进入 Tab 顺序，手势直接穿透到地图。
+
+交互只保留轻微透明度变化，不添加背景、边框、提亮滤镜或选中下划线。键盘聚焦时保留细提示。选中后在位置摘要中反馈；点击空白地图、关闭摘要，或在地图内聚焦时按 Esc 可取消选择。使用 `v-model:selectedAnnotationId` 可由父组件控制选择，不传时内部维护。拖动与多指操作不触发标注动作。
+
+### 触屏操作
+
+- 单指拖动平移；两指捏合以两指中点为锚缩放，两指一起移动可同时平移。
+- 松开一指后，另一指可继续平移，不需要重新按下。
+- 双击空白地图放大；单手缩放时，双击后第二次按住，上滑放大、下滑缩小。
+- 取坐标模式关闭双击缩放，单次新点击仍复制坐标；拖动和双指缩放保持可用，不复制、不触发标注动作。
+- 触摸取消、窗口失焦时清理手势；粗指针设备的控件与可交互标注命中区域至少为 44px，标注本身不放大。
+
+### 控件主题
+
+`theme` 支持 `light`（默认）、`dark`、`auto`。只切换控件主题，底图和标注样式组保留各自配色。可以在组件上覆盖 CSS 变量：
+
+```vue
+<MyOwnMap theme="dark" style="--cmap-accent: #8ab4ff; --cmap-radius: 16px" ... />
+```
+
+| CSS 变量 | 作用 |
+| --- | --- |
+| `--cmap-bg`、`--cmap-surface` | 画布与控件背景 |
+| `--cmap-text`、`--cmap-muted`、`--cmap-border` | 控件文字与分隔线 |
+| `--cmap-accent`、`--cmap-accent-soft` | 焦点与选中态 |
+| `--cmap-hover`、`--cmap-active` | 按钮悬停与按下反馈 |
+| `--cmap-radius`、`--cmap-control-size` | 画布圆角与按钮尺寸 |
+
+控件无阴影，悬停和键盘聚焦均提供提示；粗指针设备使用 44px 点击区域，并遵循系统减少动画设置。画布内手势由地图处理；页面协作滚动另行处理。
 
 ### annotations
 
 ```ts
 type Annotation = {
   id: string | number   // 稳定的 key，也会通过事件回传
-  x: number              // 用户坐标 x（+x 向右）
   x?: number             // 用户坐标 x（+x 向右）；不填则隐藏
   y?: number             // 用户坐标 y（+y 向下）；不填则隐藏
   text: string           // 标注文字；用 \n 换行（每行各自居中）
   visible?: number       // 0 / 不填 = 始终可见 · < 0 = 永远不可见 · > 0 = scale >= 该值
   style?: number         // 指向组件 `styles` prop 的下标（默认 -1）
+  url?: string           // 显式启用链接
+  target?: string        // 链接打开方式，如 _blank
+  onClick?: (annotation: Annotation, event: MouseEvent) => void
+  interactive?: boolean  // false 关闭动作；仅写 true 不启用交互
   icon?: string | object // 图片 URL，或传给 `icons()` 的描述符（如 {lucide:'Home'}）
 }
 ```
@@ -209,12 +262,12 @@ const annotations = [
 | 事件 | 载荷 | 触发时机 |
 |------|------|----------|
 | `view-change` | `{ scale, offsetX, offsetY, visibleUserRect }` | 每次平移 / 缩放都会触发。`visibleUserRect` 是当前可见的用户坐标矩形 `{ x, y, w, h }` —— 如果你要动态计算自己的标注很有用。 |
-| `annotation-click` | `annotation` 对象 | 预留 —— 点击了某个标注。 |
-| `annotation-hover` | `(annotation, mouseEvent)` | 预留 —— 光标进入某个标注。 |
-| `ready` | — | 预留 —— 初始布局完成。 |
+| `annotation-click` | `annotation` 对象 | 点击或键盘激活可交互标注。 |
+| `annotation-hover` | `(annotation, mouseEvent)` | 鼠标进入可交互标注。 |
+| `ready` | 无 | 每次底图成功加载并初始化，包括重试。 |
+| `error` | `{ imageSrc }` | 底图加载或解码失败。 |
+| `update:selectedAnnotationId` | `string \| number \| null` | 选择变化，供 `v-model:selectedAnnotationId` 使用。 |
 
-`annotation-click` / `annotation-hover` / `ready` 都是预留好的钩子：按正确的载荷触发，
-但**目前没有内置行为**，方便你后续接入而无需改 API。
 
 ---
 
@@ -231,6 +284,8 @@ const map = ref(null)
 map.value.zoomIn()                  // 视图中心放大 25%
 map.value.zoomOut()                 // 视图中心缩小 20%
 map.value.resetView()               // 恢复初始视口
+map.value.fitView()                 // 显示全图
+map.value.retryImage()              // 重试加载当前底图
 map.value.getScale()                // → 当前缩放倍率
 map.value.userToScreen(ux, uy)      // → { sx, sy }
 map.value.screenToUser(sx, sy)      // → { ux, uy }
@@ -242,12 +297,18 @@ map.value.screenToUser(sx, sy)      // → { ux, uy }
 
 ```sh
 npm install
-npm run dev
+npm run dev         # 启动交互演示
+npm test            # 坐标变换、手势与交互规则回归测试
+npm run build       # 演示页输出到 dist-demo/
+npm run preview     # 预览 dist-demo/
+npm run build:lib   # 组件库输出到 dist/
+npm pack --dry-run  # 重新构建并检查 npm 包，不发布
 ```
 
-`src/App.vue` 里的 demo 混用了三个层级的标注，并提供阈值滑块和加粗开关，
-可在线演示每个 prop 的效果。把任意测试图放到 `public/maps/` 下，把 demo 的
-`imageSrc` 指过去即可。
+`src/App.vue` 使用原来的 `public/maps/test.png` 本地测试图，保留原标注的文字、坐标、显示阈值、样式组和图标解析器。底图已被 git 忽略；如果本地没有该文件，可通过“选择本地底图”加载图片。演示页提供控件主题、点击反馈和加载失败测试，点击“恢复原测试底图”返回原图片。控件主题不改变底图与标注配色。演示中仅 Garden 明确配置 `onClick`，其余标注仅展示。通过开发服务器打开 `/tests/browser-smoke.html` 可运行 DOM 与指针事件回归检查；该检查使用合成事件，不等同于真机触屏测试。
+
+npm 采用发布文件白名单，演示页、测试、`public/` 底图和开发工具都不进入 npm 包。`prepack` 在打包和发布前重新构建，只发布组件库 JavaScript、CSS、类型声明、文档和许可证，Vue 由宿主提供。
+
 
 ---
 
