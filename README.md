@@ -136,6 +136,7 @@ from the origin" on the underlying image.
 | `icons` | `Function` | `null` | Icon resolver: `(desc) => Component \| { component, props } \| null`. Receives the annotation's `icon` field and returns a Vue component, or `{ component, props }` to also pass props. Leave `null` to treat `icon` as a plain image URL. |
 | `styles` | `Array<{ fontSize?, fontWeight?, color?, stroke?, textShadow?, iconColor?, iconBg? }>` | `[]` | Per-label style groups. Each annotation points at one via its `style` index; omitted fields and out-of-range / `-1` indices fall back to the component defaults. Independent of `visible`. |
 | `showCoordinate` | `Boolean` | `true` | Show the live cursor coordinate readout. |
+| `showFitView` | `Boolean` | `true` | Show the full-map toolbar button; `fitView()` remains available via ref. |
 | `coordinatePrecision` | `Number` | `1` | Decimal places in the readout. |
 | `debug` | `Boolean` | `false` | Show the coordinate picker button. Turning this off exits picker mode and hides the button. |
 | `theme` | `"light" \| "dark" \| "auto"` | `"light"` | Control theme; image colors stay unchanged. |
@@ -211,6 +212,12 @@ The toolbar displays the natural-image zoom percentage: 100% means one image
 pixel per CSS pixel. **Show full map** fits the whole image; **Restore initial
 view** applies `initialScale` and `initialCenter` again (or fits when unset).
 Zoom buttons are disabled at the limits. For large maps, pass the full image dimensions and optionally a small preview.
+
+Set `:showFitView="false"` to hide the full-map button. When the browser supports
+and permits the Fullscreen API, **Fullscreen** expands the map and its controls.
+Click again or press Escape to exit. Container resizing keeps a fitted map fitted
+and otherwise preserves the center and zoom where possible. Unsupported browsers
+hide the button; failed requests show a notice.
 
 ```vue
 <MyOwnMap
@@ -401,6 +408,7 @@ map.value.zoomIn()                  // +25% at view center
 map.value.zoomOut()                 // -20% at view center
 map.value.resetView()               // restore initial view
 map.value.fitView()                 // show the whole image
+map.value.toggleFullscreen()        // toggle browser fullscreen from a user gesture; returns Promise<void>
 map.value.retryImage()              // retry loading the current image
 map.value.getScale()                // → current scale factor
 map.value.userToScreen(ux, uy)      // → { sx, sy }

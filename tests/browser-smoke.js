@@ -25,12 +25,13 @@ let callbacks = 0
 let emitted = 0
 const writes = []
 const debug = ref()
+const showFitView = ref()
 Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { async writeText(text) { writes.push(text) } } })
 const imageSrc = `data:image/svg+xml,${encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="2000" height="1500"/>')}`
 createApp({
   render: () => h(MyOwnMap, {
     ref: value => { map = value }, imageSrc, width: '800px', height: '500px',
-    origin: { x: 1000, y: 750 }, initialScale: 1, debug: debug.value,
+    origin: { x: 1000, y: 750 }, initialScale: 1, debug: debug.value, showFitView: showFitView.value,
     annotations: [
       { id: 1, x: -120, y: -100, text: 'Plain' },
       { id: 2, x: 0, y: 0, text: 'Callback', onClick() { callbacks++ } },
@@ -60,6 +61,17 @@ const fire = (target, type, id, x, y, pointerType = 'touch') => {
     clientX: r.left + x, clientY: r.top + y, button: 0, isPrimary: id === 1 }))
 }
 try {
+  const fitButton = () => container.querySelector('button[aria-label="显示全图"]')
+  check(Boolean(fitButton()), 'the full-map button is visible by default')
+  showFitView.value = false
+  await tick()
+  check(!fitButton(), 'showFitView=false hides the full-map button')
+  map.fitView()
+  check(Math.abs(map.getScale() - 1 / 3) < 1e-6, 'fitView remains callable when its button is hidden')
+  showFitView.value = true
+  await tick()
+  check(Boolean(fitButton()), 'showFitView=true restores the full-map button')
+  map.resetView()
   check(!picker(), 'the picker is hidden by default')
   debug.value = false
   await tick()

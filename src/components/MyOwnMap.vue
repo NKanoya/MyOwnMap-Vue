@@ -84,6 +84,9 @@ const props = defineProps({
   // show a live readout of the cursor's user-space coordinate
   showCoordinate: { type: Boolean, default: true },
 
+  // Show the fit-to-container toolbar action; fitView remains available via ref.
+  showFitView: { type: Boolean, default: true },
+
   // number of decimals for the coordinate readout
   coordinatePrecision: { type: Number, default: 1 },
 
@@ -114,7 +117,11 @@ const {
 } = useMapTransform()
 
 // ---- refs ----
+const rootRef = ref(null)
 const containerRef = ref(null)
+const fullscreenAvailable = ref(false)
+const isFullscreen = ref(false)
+const fullscreenPending = ref(false)
 const viewReady = ref(false)
 const naturalSize = ref(null)
 const loadState = ref('loading')
@@ -459,6 +466,26 @@ function emitViewChange() {
 }
 
 // ---- toolbar controls ----
+function onFullscreenChange() {
+  isFullscreen.value = document.fullscreenElement === rootRef.value
+  cancelPan()
+  onPointerLeaveContainer()
+  measureAndFit()
+}
+async function toggleFullscreen() {
+  const el = rootRef.value
+  if (!el || !fullscreenAvailable.value || fullscreenPending.value) return
+  fullscreenPending.value = true
+  cancelPan()
+  try {
+    if (document.fullscreenElement === el) await document.exitFullscreen()
+    else await el.requestFullscreen()
+  } catch {
+    if (!disposed) showNotice('全屏切换失败，请重试')
+  } finally {
+    if (!disposed) fullscreenPending.value = false
+  }
+}
 function zoomIn() {
   if (!canZoomIn.value) return
   const cx = state.containerW / 2
@@ -494,6 +521,8 @@ function resetView() {
 // ---- lifecycle ----
 let resizeObserver = null
 onMounted(() => {
+  fullscreenAvailable.value = Boolean(document.fullscreenEnabled && rootRef.value?.requestFullscreen)
+  document.addEventListener('fullscreenchange', onFullscreenChange)
   window.addEventListener('keydown', onEscape)
   measureAndFit()
   if (!props.tileSource && !props.imageSrc) onImageError()
@@ -505,6 +534,7 @@ onBeforeUnmount(() => {
   copyRequest++
   clearTimeout(feedbackTimer)
   clearTimeout(noticeTimer)
+  document.removeEventListener('fullscreenchange', onFullscreenChange)
   window.removeEventListener('keydown', onEscape)
   resizeObserver?.disconnect()
   cancelPan()
@@ -522,14 +552,14 @@ watch(() => props.annotations, () => {
 
 // ---- public API (exposed for parent ref usage) ----
 defineExpose({
-  zoomIn, zoomOut, resetView, fitView, retryImage,
+  zoomIn, zoomOut, resetView, fitView, retryImage, toggleFullscreen,
   userToScreen, screenToUser,
   getScale: () => state.scale,
 })
 </script>
 
 <template>
-  <div class="cmap-root" :data-theme="theme" :style="{ width, height }">
+  <div ref="rootRef" class="cmap-root" :data-theme="theme" :style="{ width, height }">
     <div ref="containerRef" class="cmap-container"
       :class="{ 'cmap-container--picking': pickingCoordinates, 'cmap-container--panning': pan?.moved }"
       :aria-busy="!viewReady && loadState === 'loading'" :aria-label="imageAlt"
@@ -642,13 +672,22 @@ defineExpose({
           <button type="button" class="cmap-btn" aria-label="放大" :disabled="!canZoomIn" @click="zoomIn"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14" /></svg></button>
         </span>
         <span class="cmap-divider" aria-hidden="true" />
-        <span class="cmap-control" data-tooltip="显示全图">
+        <span v-if="showFitView" class="cmap-control" data-tooltip="显示全图">
           <button type="button" class="cmap-btn" aria-label="显示全图" :disabled="!viewReady" @click="fitView">
             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 4H5a2 2 0 0 0-2 2v2m13-4h3a2 2 0 0 1 2 2v2M3 16v2a2 2 0 0 0 2 2h3m8 0h3a2 2 0 0 0 2-2v-2" /><rect x="7" y="9" width="10" height="6" rx="1" /></svg>
           </button>
         </span>
         <span class="cmap-control" data-tooltip="恢复初始视图">
           <button type="button" class="cmap-btn" aria-label="恢复初始视图" :disabled="!viewReady" @click="resetView"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 10a8 8 0 1 1 1 6M4 4v6h6" /></svg></button>
+        </span>
+        <span v-if="fullscreenAvailable" class="cmap-control" :data-tooltip="isFullscreen ? '退出全屏 · Esc' : '全屏显示'">
+          <button type="button" class="cmap-btn" :aria-label="isFullscreen ? '退出全屏' : '全屏显示'"
+            :aria-pressed="isFullscreen" :disabled="fullscreenPending" @click="toggleFullscreen">
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <path v-if="isFullscreen" d="M3 8h5V3m8 0v5h5M3 16h5v5m8 0v-5h5" />
+              <path v-else d="M8 3H3v5m13-5h5v5M3 16v5h5m8 0h5v-5" />
+            </svg>
+          </button>
         </span>
       </div>
     </div>

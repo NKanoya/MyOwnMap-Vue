@@ -87,6 +87,8 @@ export type MyOwnMapProps = {
   initialCenter?: Origin
   boundaryMargin?: number
   showCoordinate?: boolean
+  /** Show the full-map toolbar button. Defaults to true; does not disable fitView(). */
+  showFitView?: boolean
   coordinatePrecision?: number
   debug?: boolean
   theme?: 'light' | 'dark' | 'auto'
@@ -105,6 +107,8 @@ export interface MyOwnMapHandle {
   zoomOut(): void
   resetView(): void
   fitView(): void
+  /** Enter or exit browser fullscreen. Call from a user gesture. */
+  toggleFullscreen(): Promise<void>
   retryImage(): void
   getScale(): number
   userToScreen(ux: number, uy: number): { sx: number; sy: number }

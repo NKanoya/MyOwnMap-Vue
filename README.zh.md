@@ -151,6 +151,7 @@ npm run tiles -- --input ./test.png --output ./public/maps/test
 | `icons` | `Function` | `null` | 图标解析器：`(desc) => 组件 \| { component, props } \| null`。接收标注的 `icon` 字段（如 `{lucide:'Home'}`），可返回 Vue 组件或携带 props 的对象。为 `null` 时 `icon` 被当作图片 URL 处理。 |
 | `styles` | `Array<{ fontSize?, fontWeight?, color?, stroke?, textShadow?, iconColor?, iconBg? }>` | `[]` | 标注样式组。每个标注通过 `style` 字段引用一个下标；组内未填写的字段、以及越界 / `-1` 下标均回退到组件默认样式。 |
 | `showCoordinate` | `Boolean` | `true` | 是否显示光标的实时坐标读数。 |
+| `showFitView` | `Boolean` | `true` | 是否显示工具栏的“显示全图”按钮；不影响通过 ref 调用 `fitView()`。 |
 | `coordinatePrecision` | `Number` | `1` | 坐标读数的小数位数。 |
 | `debug` | `Boolean` | `false` | 是否显示取坐标按钮。关闭时自动退出取坐标模式并隐藏按钮。 |
 | `theme` | `"light" \| "dark" \| "auto"` | `"light"` | 控件主题，底图颜色不变。 |
@@ -161,6 +162,8 @@ npm run tiles -- --input ./test.png --output ./public/maps/test
 工具栏显示相对底图原始像素的缩放百分比，100% 表示 1 个底图像素对应 1 个 CSS 像素。**显示全图**让整张图适应容器；**恢复初始视图**重新应用 `initialScale` 与 `initialCenter`，未指定时显示全图。倍率到达边界时，对应缩放按钮禁用。
 
 使用大图时，建议传入原图的像素宽高，并按需提供一张小预览图。
+
+通过 `:showFitView="false"` 隐藏“显示全图”按钮。支持并允许浏览器 Fullscreen API 时，工具栏会显示**全屏显示**按钮，点击后地图与控件一起进入全屏；再次点击或按 Esc 退出。切换时自动适配容器尺寸，已适配的全图继续适配，其他视图尽量保留中心和倍率。不支持全屏时隐藏该按钮，请求失败时显示提示。
 
 ```vue
 <MyOwnMap
@@ -325,6 +328,7 @@ map.value.zoomIn()                  // 视图中心放大 25%
 map.value.zoomOut()                 // 视图中心缩小 20%
 map.value.resetView()               // 恢复初始视口
 map.value.fitView()                 // 显示全图
+map.value.toggleFullscreen()        // 切换浏览器全屏，须由用户点击等手势触发，返回 Promise<void>
 map.value.retryImage()              // 重试加载当前底图
 map.value.getScale()                // → 当前缩放倍率
 map.value.userToScreen(ux, uy)      // → { sx, sy }

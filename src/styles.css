@@ -25,6 +25,12 @@
   font-family: inherit;
   color-scheme: light;
 }
+.cmap-root:fullscreen {
+  width: 100% !important;
+  height: 100% !important;
+  background: var(--cmap-bg);
+}
+.cmap-root:fullscreen .cmap-container { border-radius: 0; }
 .cmap-root[data-theme='dark'] {
   --cmap-bg: #212121;
   --cmap-surface: #303030;

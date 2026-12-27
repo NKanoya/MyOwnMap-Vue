@@ -25,6 +25,7 @@ const theme = ref('light')
 const showLabels = ref(true)
 const pixelated = ref(!builtIn)
 const showCoordinate = ref(true)
+const showFitView = ref(true)
 const overlap = ref(false)
 const detailThreshold = ref(1.2)
 const labelBold = ref(true)
@@ -194,7 +195,7 @@ onBeforeUnmount(releaseImage)
         <MyOwnMap ref="mapRef" v-model:selectedAnnotationId="selectedId" :imageSrc="imageSrc" :origin="origin"
           :tileSource="activeTileSource"
           v-bind="imageSrc === defaultImage ? demoOptions : {}"
-          :annotations="annotations" :styles="styles" :icons="getIcon" :labelBold="labelBold" :pixelated="pixelated" :theme="theme" :debug="debug" :showCoordinate="showCoordinate"
+          :annotations="annotations" :styles="styles" :icons="getIcon" :labelBold="labelBold" :pixelated="pixelated" :theme="theme" :debug="debug" :showCoordinate="showCoordinate" :showFitView="showFitView"
           style="font-family: sans-serif" height="clamp(420px, 68vh, 720px)"
           @view-change="view = $event" @ready="imageStatus = 'ready'" @error="imageStatus = 'error'"
           @tiles-load="tileStatus = $event; imageStatus = $event.state" />
@@ -218,6 +219,7 @@ onBeforeUnmount(releaseImage)
           <label class="demo-toggle"><span>像素化底图</span><input v-model="pixelated" type="checkbox" role="switch" /></label>
           <label class="demo-toggle"><span>标注粗体</span><input v-model="labelBold" type="checkbox" role="switch" /></label>
           <label class="demo-toggle"><span>实时坐标</span><input v-model="showCoordinate" type="checkbox" role="switch" /></label>
+          <label class="demo-toggle"><span>显示全图按钮</span><input v-model="showFitView" type="checkbox" role="switch" /></label>
           <label class="demo-toggle"><span>复现同坐标重叠</span><input v-model="overlap" type="checkbox" role="switch" /></label>
           <label class="demo-range"><span>详细标注显示阈值 <output>{{ detailThreshold.toFixed(1) }}×</output></span>
             <input v-model.number="detailThreshold" type="range" min="0.2" max="3" step="0.1" />
