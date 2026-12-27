@@ -4,6 +4,15 @@
 [![license](https://img.shields.io/npm/l/@nkanoya/my-own-map-vue)](./LICENSE)
 [![downloads](https://img.shields.io/npm/dm/@nkanoya/my-own-map-vue)](https://www.npmjs.com/package/@nkanoya/my-own-map-vue)
 
+## Unreleased
+
+- 新增离线图片切片工具，生成多级无损 WebP 或 PNG 切片、预览图及清单，支持透明像素、奇数宽高和 EXIF 方向。
+- 新增 `tileSource`，支持清单 URL 或对象；与 `imageSrc` 同传时优先加载切片，不下载原图。
+- 根据倍率与屏幕像素密度选层，优先加载当前视野并预加载周边，支持并发限制、取消过期请求、缓存和失败重试。
+- 新增 `tiles-load` 事件；切片模式的 `ready` 在当前数据源首个视野加载完成时触发一次。
+- 演示页支持切片开关、清单地址与加载进度，配套切片生成及加载回归测试。
+- 同步中英文文档，将旧的 `level` 示例更新为 `visible`，移除已废弃的 `levelThresholds` 说明。
+
 ## v0.2.0
 
 - **升级注意**：标注需要配置 `url` 或 `onClick` 才能交互。仅监听 `annotation-click` 不会启用标注点击。

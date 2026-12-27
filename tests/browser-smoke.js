@@ -1,6 +1,7 @@
 import { createApp, h, nextTick, ref } from 'vue'
 import MyOwnMap from '../src/components/MyOwnMap.vue'
 import { checkImageLoading } from './image-loading.js'
+import { checkTileLoading } from './tile-browser.js'
 import '../src/styles.css'
 
 const lines = []
@@ -13,7 +14,11 @@ async function waitFor(condition) {
     await tick()
   }
 }
-const check = (condition, message) => { if (!condition) throw new Error(message); lines.push(`PASS ${message}`) }
+const check = (condition, message) => {
+  if (!condition) throw new Error(message)
+  lines.push(`PASS ${message}`)
+  output.textContent = lines.join('\n')
+}
 let map, loaded
 const ready = new Promise(resolve => { loaded = resolve })
 let callbacks = 0
@@ -137,6 +142,7 @@ try {
   await tick()
   check(picker().getAttribute('aria-pressed') === 'false', 'Escape still exits picker mode')
   await checkImageLoading({ check, waitFor, tick })
+  await checkTileLoading({ check, waitFor, tick })
   output.dataset.result = 'passed'
   output.textContent = `${lines.join('\n')}\n\n${lines.length} browser checks passed.`
 } catch (error) {

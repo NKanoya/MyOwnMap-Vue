@@ -5,7 +5,8 @@ English · [中文文档](./README.zh.md)
 A self-rolled image-map component for **Vue 3**. Drop in any image as a base
 map, then pan, zoom, and annotate it with a real pixel-space coordinate system
 — the thing you'd normally reach a mapping library for, but with **your own
-image**, no tiles, no network, no API key.
+image** and pixel coordinates. Use a single image or a multi-resolution tile
+pyramid served from your own files, without a third-party map service or API key.
 
 > This is a **developer tool**: the developer wires up the image, the origin,
 > and the annotations. The end user just gets a finished, interactive map.
@@ -15,14 +16,16 @@ image**, no tiles, no network, no API key.
 ## Features
 
 - **Your image as the base map** — any `imageSrc` (PNG / JPG / SVG / WebP).
+- **Optional large-image tiles** — generate a lossless tile pyramid offline and
+  load the current viewport through `tileSource`, with a preview, cache and retries.
 - **Custom pixel coordinate system** — pick any image pixel as user-space
   `(0,0)`; +x → right, +y → down. All positions are expressed in those units.
 - **Pan & zoom** — drag to pan, scroll to zoom (anchored at the cursor),
   plus on-screen zoom-in / zoom-out / reset controls.
 - **Crisp annotation labels** — native HTML elements positioned in screen
   space, so text stays sharp at any zoom and never scales with the image.
-- **Per-level zoom gating** — level-1 labels always show; level-2, level-3, …
-  appear only past a developer-defined zoom threshold.
+- **Per-annotation zoom thresholds** — use `visible` to keep a label visible,
+  hide it, or show it only at or above a chosen scale.
 - **Optional live coordinate readout** — cursor's user-space coordinate, hidable.
 - **Sharp-pixel base map** — pixelated (nearest-neighbor) rendering by default so
   zoomed-in maps stay crisp; toggleable.
@@ -39,6 +42,10 @@ npm install @nkanoya/my-own-map-vue
 This component is **dependency-free** aside from Vue itself: the controls are
 plain HTML buttons styled inside the package. No extra setup is needed in the
 host project — you only need Vue >= 3.5.
+
+This README follows the repository code. Tile generation and `tileSource` are
+unreleased additions after npm `0.2.0`; the installation command above currently
+installs `0.2.0`. To try tiles before the next release, use a source checkout.
 
 ---
 
@@ -62,10 +69,10 @@ const imageSrc = '/maps/my-map.png'
 const origin = { x: 1200, y: 900 }
 
 const annotations = [
-  { id: 1, x: -500, y: -300, text: 'Building A', level: -1 },
-  { id: 2, x:  200, y: -150, text: 'Building B', level:  0 },
-  { id: 3, x: -120, y:   60, text: 'Reception',  level:  1 },
-  { id: 4, x:   80, y:  100, text: 'Fire exit',  level: -1 },
+  { id: 1, x: -500, y: -300, text: 'Building A', visible: 0 },
+  { id: 2, x:  200, y: -150, text: 'Building B', visible: 0 },
+  { id: 3, x: -120, y:   60, text: 'Reception',  visible: 1 },
+  { id: 4, x:   80, y:  100, text: 'Fire exit',  visible: 0 },
 ]
 </script>
 
@@ -111,28 +118,82 @@ from the origin" on the underlying image.
 
 | Prop | Type | Default | Description |
 |------|------|---------|-------------|
-| `imageSrc` | `String` | *(required)* | Base-map image URL. |
+| `imageSrc` | `String` | unset | Base-map image URL. Supply this or `tileSource`. |
+| `tileSource` | `String \| TileManifest` | unset | Tile manifest URL or object. Takes precedence over `imageSrc`. |
 | `imageAlt` | `String` | `'map'` | Alt text for the image. |
 | `imageWidth`, `imageHeight` | `Number` | unset | Original image width and height in pixels. Provide both to enable early navigation. |
 | `previewSrc` | `String` | unset | Optional smaller version of the same map, with matching bounds and aspect ratio. |
 | `width` | `String` | `'100%'` | Any CSS length — component width. |
 | `height` | `String` | `'600px'` | Any CSS length — component height. |
 | `origin` | `{ x, y }` | `{ x: 0, y: 0 }` | Image pixel mapped to user `(0,0)`. |
-| `annotations` | `Array` | `[]` | See [Annotations](#annotations). |
+| `annotations` | `Array` | `[]` | Flat or nested annotation arrays; see [Annotations](#annotations). |
 | `labelFontSize` | `Number` | `14` | Label font size in px — constant at any zoom. |
 | `labelBold` | `Boolean` | `true` | Label weight: `true`→700, `false`→400. |
-| `levelThresholds` | `Array` | `[0.4, 0.8]` | Per-level zoom thresholds (see below). |
 | `pixelated` | `Boolean` | `true` | Render the base map with nearest-neighbor scaling (sharp pixels when zoomed) instead of smooth interpolation. |
 | `initialScale` | `Number\|null` | `null` | Initial zoom scale (multiple of natural size). When `null` the image auto-fits the container. When set, `initialCenter` is used as the anchor. |
 | `initialCenter` | `{ x, y }` | `{ x: 0, y: 0 }` | Initial view center in user coordinates (relative to origin). Ignored when `initialScale` is `null`. |
 | `boundaryMargin` | `Number` | `100` | Max background margin (px) allowed when panning / zooming. The map can't be panned past this margin beyond the container edge, nor zoomed out smaller than fitting the container. |
-| `icons` | `Function` | `null` | Icon resolver: `(desc) => Component \| { component, props } | null`. Receives the annotation's `icon` field and returns a Vue component, or `{ component, props }` to also pass props. Leave `null` to treat `icon` as a plain image URL. |
-| `styles` | `Array<{ fontSize?, fontWeight?, color?, stroke?, textShadow? }>` | `[]` | Per-label style groups. Each annotation points at one via its `style` index; omitted fields and out-of-range / `-1` indices fall back to the component defaults. Independent of `level`. |
+| `icons` | `Function` | `null` | Icon resolver: `(desc) => Component \| { component, props } \| null`. Receives the annotation's `icon` field and returns a Vue component, or `{ component, props }` to also pass props. Leave `null` to treat `icon` as a plain image URL. |
+| `styles` | `Array<{ fontSize?, fontWeight?, color?, stroke?, textShadow?, iconColor?, iconBg? }>` | `[]` | Per-label style groups. Each annotation points at one via its `style` index; omitted fields and out-of-range / `-1` indices fall back to the component defaults. Independent of `visible`. |
 | `showCoordinate` | `Boolean` | `true` | Show the live cursor coordinate readout. |
 | `coordinatePrecision` | `Number` | `1` | Decimal places in the readout. |
 | `debug` | `Boolean` | `false` | Show the coordinate picker button. Turning this off exits picker mode and hides the button. |
 | `theme` | `"light" \| "dark" \| "auto"` | `"light"` | Control theme; image colors stay unchanged. |
 | `selectedAnnotationId` | `string \| number \| null` | `undefined` | Controlled selection; omit for internal state. |
+
+### Offline tile generation
+
+```sh
+npm run tiles -- --input ./test.png --output ./public/maps/test
+npm run tiles -- --help
+```
+
+Run this from the repository after installing development dependencies. The tool
+generates a multi-resolution pyramid, a preview and a versioned manifest.
+Defaults are 512px tiles, lossless WebP and nearest-neighbour resizing. Use
+`--format png` for PNG or `--kernel lanczos3` for smooth images. The output
+directory must be new. Existing files are preserved.
+
+Tile URLs are relative to the manifest. Level 0 fits in one tile and the highest
+level retains the EXIF-oriented original resolution. Each level records its exact
+dimensions, row/column counts and `scaleX`/`scaleY` for coordinate conversion.
+Edge tiles keep their actual size without padding. Both formats preserve alpha.
+The tool holds one decoded level at a time and rejects animated/multi-page input.
+Sharp is a development dependency and is excluded from the component runtime.
+
+See the [manifest and tool reference (Chinese)](./docs/tiles.md).
+Load the generated manifest directly in the component.
+
+```vue
+<MyOwnMap
+  tileSource="/maps/test/manifest.json"
+  :origin="{ x: 800, y: 500 }"
+  :initialScale="2"
+  :annotations="annotations"
+/>
+```
+
+Manifest URLs resolve resources relative to the final response URL. Inline
+manifest objects can specify a directory `baseUrl` with a trailing slash,
+otherwise resources are relative to the current page directory.
+
+Tile mode initializes navigation from manifest dimensions and never mounts the
+full image, even when `imageSrc` is also supplied. It selects a resolution using
+zoom and device pixel ratio, prioritizes visible tiles from the center outward,
+then preloads one surrounding ring with at most six concurrent downloads.
+Obsolete requests are aborted. A preview covers areas awaiting tiles.
+
+The LRU cache targets 64 MiB of decoded pixels and 256 entries. Current tiles and
+their surrounding ring remain protected even if that exceeds the target.
+Each failed tile retries twice automatically. `retryImage()` retries failures
+without resetting the view. Switching sources or unmounting clears the cache.
+Cross-origin manifests and tiles require CORS headers. A page using CSP must
+allow the servers in `connect-src` and blob URLs in `img-src`.
+
+In tile mode, `ready` fires once when a viewport first finishes loading.
+`tiles-load` reports `{ state, level, loaded, total, failed }` for the current
+viewport, excluding prefetch. Manifest failures emit `error` with `{ tileSource }`.
+The demo includes a tile-mode switch, manifest URL input and live level/progress.
 
 ### Coordinate picking
 
@@ -318,8 +379,9 @@ const annotations = [
 | `annotation-click` | `annotation` | An interactive label is activated by click or keyboard. |
 | `annotation-hover` | `(annotation, mouseEvent)` | Pointer enters an interactive label. |
 | `view-ready` | None | The view is initialized for this source. May precede `ready` and requires a nonzero container size. |
-| `ready` | None | The full image has decoded successfully, including on retry. |
-| `error` | `{ imageSrc }` | The image fails to load or decode. The browser does not expose a precise network failure reason here. |
+| `ready` | None | Full image decoded, or the first tile viewport completed. |
+| `tiles-load` | `{ state, level, loaded, total, failed }` | Current viewport tile progress. |
+| `error` | `{ imageSrc }` or `{ tileSource }` | Image or tile manifest failed to load or validate. |
 | `update:selectedAnnotationId` | `string \| number \| null` | Selection changes; used by `v-model:selectedAnnotationId`. |
 
 
@@ -352,7 +414,7 @@ map.value.screenToUser(sx, sy)      // → { ux, uy }
 ```sh
 npm install
 npm run dev         # interactive demo
-npm test            # transform, gesture and interaction-rule tests
+npm test            # transforms, gestures, tile generation and tile loading
 npm run build       # demo -> dist-demo/
 npm run preview     # preview dist-demo/
 npm run build:lib   # library -> dist/
@@ -363,8 +425,16 @@ The demo uses the built-in 1600 × 1000 SVG with clickable labels when no local
 `public/maps/test.png` is present. With the local PNG, only Garden is actionable.
 You can select a local file, change the detail threshold, test overlapping labels,
 toggle the coordinate readout, and enable debug mode to try coordinate picking.
-Open `/tests/browser-smoke.html` through the dev server for automated image-loading and
-DOM/pointer checks (synthetic events, not real-device touch input).
+Vite generates tiles for the built-in SVG automatically. For a local PNG, it uses
+`public/maps/test/manifest.json` or `public/maps/test.tiles-complete/manifest.json`
+when the dimensions match and the manifest is at least as recent as the PNG.
+The demo enables tile mode when a matching source is available; use the switch
+to compare with single-image mode, or enter another manifest URL. Restart Vite
+after changing local map files. Generated maps are git-ignored and are not shipped
+in the npm package.
+
+Open `/tests/browser-smoke.html` through the dev server for automated image-loading,
+tile-loading and DOM/pointer checks (synthetic events, not real-device touch input).
 
 The demo reads the local PNG dimensions at Vite startup. To test progressive loading,
 put a matching `public/maps/test.preview.webp` next to the PNG and restart Vite.
@@ -387,9 +457,14 @@ JavaScript/CSS/types, documentation, and license are shipped; Vue stays external
 src/
   index.js                        # library entry
   types.d.ts                      # public type declarations
-  components/MyOwnMap.vue         # the component
+  components/MyOwnMap.vue         # main component
+  components/MapImageLayer.vue    # single image and progressive preview
+  components/MapTileLayer.vue     # viewport tile rendering
+  composables/mapTiles.js         # manifest, level selection, queue and cache
   composables/useMapTransform.js  # pure reactive transform math (no DOM)
   App.vue                         # local demo (not shipped)
+scripts/generate-tiles.mjs         # offline tile generator (not shipped)
+docs/tiles.md                      # tile manifest and integration reference
 dist/                             # published output (git-ignored)
 ```
 

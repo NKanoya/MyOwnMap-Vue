@@ -5,6 +5,7 @@ export default { name: 'MyOwnMap' }
 <script setup>
 import { ref, shallowRef, computed, onMounted, onBeforeUnmount, watch } from 'vue'
 import MapImageLayer from './MapImageLayer.vue'
+import MapTileLayer from './MapTileLayer.vue'
 import { useMapTransform } from '@/composables/useMapTransform'
 import { createMapGestures } from '@/composables/mapGestures'
 import { annotationUrl, isActionableAnnotation } from '@/composables/mapAnnotation'
@@ -15,7 +16,8 @@ const props = defineProps({
   height: { type: String, default: '600px' },
 
   // base map image
-  imageSrc: { type: String, required: true },
+  imageSrc: String,
+  tileSource: [String, Object],
   imageAlt: { type: String, default: 'map' },
   imageWidth: Number,
   imageHeight: Number,
@@ -93,7 +95,7 @@ const props = defineProps({
   selectedAnnotationId: { type: [String, Number], default: undefined },
 })
 
-const emit = defineEmits(['view-ready', 'ready', 'error', 'view-change', 'annotation-click', 'annotation-hover', 'update:selectedAnnotationId'])
+const emit = defineEmits(['view-ready', 'ready', 'error', 'tiles-load', 'view-change', 'annotation-click', 'annotation-hover', 'update:selectedAnnotationId'])
 
 const {
   state,
@@ -248,7 +250,15 @@ function onImageLoad(size) {
 }
 function onImageError() {
   loadState.value = 'error'
-  emit('error', { imageSrc: props.imageSrc })
+  emit('error', props.tileSource ? { tileSource: props.tileSource } : { imageSrc: props.imageSrc })
+}
+function onTileDimensions(size) {
+  naturalSize.value = size
+  measureAndFit()
+}
+function onTilesStatus(status) {
+  loadState.value = status.state
+  emit('tiles-load', status)
 }
 function prepareImage() {
   loadState.value = 'loading'
@@ -259,6 +269,7 @@ function prepareImage() {
   notice.value = null
   clearTimeout(noticeTimer)
   onPointerLeaveContainer()
+  if (!props.tileSource && !props.imageSrc) onImageError()
 }
 function retryImage() {
   loadState.value = 'loading'
@@ -268,7 +279,8 @@ function retryImage() {
 // Preview pixels never define map coordinates. Only the original size does.
 function measureAndFit() {
   const el = containerRef.value
-  const { w, h } = naturalSize.value ?? { w: props.imageWidth, h: props.imageHeight }
+  const { w, h } = naturalSize.value ?? (props.tileSource
+    ? { w: 0, h: 0 } : { w: props.imageWidth, h: props.imageHeight })
   if (!el || !Number.isFinite(w) || !Number.isFinite(h) || w <= 0 || h <= 0) return
   const rect = el.getBoundingClientRect()
   if (!rect.width || !rect.height) return
@@ -484,6 +496,7 @@ let resizeObserver = null
 onMounted(() => {
   window.addEventListener('keydown', onEscape)
   measureAndFit()
+  if (!props.tileSource && !props.imageSrc) onImageError()
   resizeObserver = new ResizeObserver(measureAndFit)
   if (containerRef.value) resizeObserver.observe(containerRef.value)
 })
@@ -497,11 +510,11 @@ onBeforeUnmount(() => {
   cancelPan()
 })
 
-watch(() => props.imageSrc, prepareImage)
+watch(() => props.tileSource || props.imageSrc, prepareImage, { deep: true })
 watch(canPickCoordinates, enabled => {
   if (!enabled && pickingCoordinates.value) setCoordinatePicking(false)
 })
-watch(() => [props.imageSrc, props.imageWidth, props.imageHeight, props.origin.x, props.origin.y, props.boundaryMargin],
+watch(() => [props.tileSource, props.imageSrc, props.imageWidth, props.imageHeight, props.origin.x, props.origin.y, props.boundaryMargin],
   measureAndFit, { flush: 'post' })
 watch(() => props.annotations, () => {
   if (selectedId.value != null && !props.annotations.flat().some(a => a.id === selectedId.value && isActionableAnnotation(a))) selectAnnotation(null)
@@ -522,7 +535,10 @@ defineExpose({
       :aria-busy="!viewReady && loadState === 'loading'" :aria-label="imageAlt"
       @pointerdown="onPointerDown" @pointermove="onPointerMoveContainer" @pointerleave="onPointerLeaveContainer"
       @contextmenu="onContextMenu" @wheel="onWheel">
-      <MapImageLayer :key="imageSrc" :image-src="imageSrc" :image-alt="imageAlt" :preview-src="previewSrc"
+      <MapTileLayer v-if="tileSource" :source="tileSource" :view="state" :active="viewReady"
+        :attempt="imageAttempt" :pixelated="pixelated" :style="worldStyle"
+        @dimensions="onTileDimensions" @status="onTilesStatus" @ready="emit('ready')" @error="onImageError" />
+      <MapImageLayer v-else-if="imageSrc" :key="imageSrc" :image-src="imageSrc" :image-alt="imageAlt" :preview-src="previewSrc"
         :attempt="imageAttempt" :pixelated="pixelated" :style="worldStyle" :class="{ 'cmap-world--fit': !viewReady }"
         @loaded="onImageLoad" @error="onImageError" />
 
@@ -554,11 +570,11 @@ defineExpose({
       <div v-if="loadState !== 'ready'" class="cmap-load-state" :class="{ 'cmap-load-state--compact': viewReady || previewSrc }">
         <template v-if="loadState === 'loading'">
           <span class="cmap-spinner" aria-hidden="true" />
-          <div role="status">正在加载底图</div>
+          <div role="status">{{ tileSource ? '正在加载当前区域' : '正在加载底图' }}</div>
         </template>
         <template v-else>
           <span class="cmap-state-icon" aria-hidden="true">!</span>
-          <div role="alert">底图加载失败</div>
+          <div role="alert">{{ tileSource && viewReady ? '部分切片加载失败' : '底图加载失败' }}</div>
           <button type="button" class="cmap-retry" data-map-ui @pointerdown.stop @click.stop="retryImage" @wheel.stop>
             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 10a8 8 0 1 0-1 6M20 4v6h-6" /></svg>重新加载
           </button>
