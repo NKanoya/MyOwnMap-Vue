@@ -4,7 +4,8 @@
 
 一个为 **Vue 3** 定制的自研图片地图组件。把任意图片当作底图，
 进行平移、缩放，并用一套**真正的像素坐标系**来标注 —— 效果类似你平时调用
-专业地图库得到的东西，但**图是你自己的**，无需瓦片、无需联网、无需 API key。
+专业地图库得到的东西，但**图是你自己的**。支持单张图片或自行托管的多级切片，
+无需第三方地图服务或 API key。
 
 > 这是一个**开发者工具**：开发者负责传入底图、原点、标注；最终用户拿到的
 > 直接就是一张可用的交互式地图。
@@ -14,14 +15,14 @@
 ## 特性
 
 - **任意图片作底图** —— `imageSrc` 支持 PNG / JPG / SVG / WebP。
+- **可选的大图切片** —— 离线生成无损多级切片，通过 `tileSource` 按视野加载，支持预览、缓存与重试。
 - **自定义像素坐标系** —— 指定图像素作为用户坐标 `(0,0)`；+x 向右、+y 向下，
   所有位置都用这套单位描述。
 - **平移与缩放** —— 拖拽平移、滚轮缩放（锚定在光标处），外加屏幕上的
   放大 / 缩小 / 复位按钮。
 - **清晰的标注文字** —— 原生 HTML 元素按屏幕空间定位，任意缩放下文字保持
   锐利、且不随图片一起缩放。
-- **按层级分档显示** —— 一级标注始终显示；二级、三级等要在放大到开发者设定
-  的阈值后才出现。
+- **按标注设置缩放阈值** —— 通过 `visible` 让标注始终显示、隐藏，或在达到指定倍率后显示。
 - **可选的实时坐标读数** —— 实时显示光标的用户坐标，可关闭。
 - **锐利像素底图** —— 默认以像素化（最近邻）渲染底图，放大后仍清晰锐利，可切换。
 - 黑白紧凑的 UI、体积小巧。
@@ -36,6 +37,9 @@ npm install @nkanoya/my-own-map-vue
 
 本组件**除 Vue 本身外零依赖**：控件是纯 HTML 按钮、样式内置在包里。宿主工程不需要任何额外配置，只需要
 Vue >= 3.5。
+
+本文档对应仓库代码。切片生成工具和 `tileSource` 是 npm `0.2.0` 之后尚未发布的新增功能；
+上方安装命令当前安装的是 `0.2.0`。如需提前体验切片，请使用仓库源码。
 
 ---
 
@@ -59,10 +63,10 @@ const imageSrc = '/maps/my-map.png'
 const origin = { x: 1200, y: 900 }
 
 const annotations = [
-  { id: 1, x: -500, y: -300, text: 'A 栋',     level: -1 },
-  { id: 2, x:  200, y: -150, text: 'B 栋',     level:  0 },
-  { id: 3, x: -120, y:   60, text: '前台',     level:  1 },
-  { id: 4, x:   80, y:  100, text: '消防通道', level: -1 },
+  { id: 1, x: -500, y: -300, text: 'A 栋',     visible: 0 },
+  { id: 2, x:  200, y: -150, text: 'B 栋',     visible: 0 },
+  { id: 3, x: -120, y:   60, text: '前台',     visible: 1 },
+  { id: 4, x:   80, y:  100, text: '消防通道', visible: 0 },
 ]
 </script>
 
@@ -137,14 +141,14 @@ npm run tiles -- --input ./test.png --output ./public/maps/test
 | `width` | `String` | `'100%'` | 任意 CSS 长度 —— 组件宽度。 |
 | `height` | `String` | `'600px'` | 任意 CSS 长度 —— 组件高度。 |
 | `origin` | `{ x, y }` | `{ x: 0, y: 0 }` | 映射为用户 `(0,0)` 的图像像素。 |
-| `annotations` | `Array` | `[]` | 见 [annotations](#annotations)。 |
+| `annotations` | `Array` | `[]` | 支持扁平或嵌套标注数组，见 [annotations](#annotations)。 |
 | `labelFontSize` | `Number` | `14` | 标注字号（px）—— 任意缩放下保持不变。 |
 | `labelBold` | `Boolean` | `true` | 标注字重：`true`→700，`false`→400。 |
 | `pixelated` | `Boolean` | `true` | 底图采用最近邻（nearest-neighbor）缩放——放大后像素锐利清晰，而非浏览器默认的平滑模糊。 |
 | `initialScale` | `Number\|null` | `null` | 初始缩放倍率（相对于图片原始尺寸）。`null` 时自动适配容器；设了则以 `initialCenter` 为锚点。 |
 | `initialCenter` | `{ x, y }` | `{ x: 0, y: 0 }` | 初始视口中心（用户坐标，相对原点）。`initialScale` 为 `null` 时忽略。 |
 | `boundaryMargin` | `Number` | `100` | 平移 / 缩放时允许的最大背景边距（px）。地图不能被拖到距容器边超过该距离，也不能缩到比适配容器更小。 |
-| `icons` | `Function` | `null` | 图标解析器：`(desc) => 组件 | null`。接收标注的 `icon` 字段（如 `{lucide:'Home'}`）并返回 Vue 组件。为 `null` 时 `icon` 被当作图片 URL 处理。 |
+| `icons` | `Function` | `null` | 图标解析器：`(desc) => 组件 \| { component, props } \| null`。接收标注的 `icon` 字段（如 `{lucide:'Home'}`），可返回 Vue 组件或携带 props 的对象。为 `null` 时 `icon` 被当作图片 URL 处理。 |
 | `styles` | `Array<{ fontSize?, fontWeight?, color?, stroke?, textShadow?, iconColor?, iconBg? }>` | `[]` | 标注样式组。每个标注通过 `style` 字段引用一个下标；组内未填写的字段、以及越界 / `-1` 下标均回退到组件默认样式。 |
 | `showCoordinate` | `Boolean` | `true` | 是否显示光标的实时坐标读数。 |
 | `coordinatePrecision` | `Number` | `1` | 坐标读数的小数位数。 |
@@ -245,7 +249,7 @@ type Annotation = {
 
 ### 按标注独立的样式组
 
-`styles` 是 `{ fontSize?, color? }[]` 数组 —— 与 `level` 正交的另一维度。每个
+`styles` 是 `{ fontSize?, color?, fontWeight?, stroke?, textShadow?, iconColor?, iconBg? }[]` 数组，与 `visible` 独立。每个
 标注通过 `style` 字段指向数组里的某一项（默认 `-1`，表示"用组件默认"）。组内
 声明了什么字段就覆盖什么字段，其余（字重、描边、阴影）沿用组件默认；越界下标
 等同于 `-1`。
@@ -334,16 +338,18 @@ map.value.screenToUser(sx, sy)      // → { ux, uy }
 ```sh
 npm install
 npm run dev         # 启动交互演示
-npm test            # 坐标变换、手势与交互规则回归测试
+npm test            # 坐标变换、手势、切片生成与切片加载测试
 npm run build       # 演示页输出到 dist-demo/
 npm run preview     # 预览 dist-demo/
 npm run build:lib   # 组件库输出到 dist/
 npm pack --dry-run  # 重新构建并检查 npm 包，不发布
 ```
 
-没有本地测试图时，演示页使用内置的 1600 × 1000 SVG 地图，所有内置标注均可点击。若存在本地测试图 `public/maps/test.png`，演示页优先使用它，仅 Garden 可点击。可切换本地图片、调整详细标注显示阈值、复现同坐标重叠、切换实时坐标或开启调试取坐标。通过开发服务器打开 `/tests/browser-smoke.html` 可运行 DOM 与指针事件回归检查；该检查使用合成事件，不等同于真机触屏测试。
+没有本地测试图时，演示页使用内置的 1600 × 1000 SVG 地图，所有内置标注均可点击。若存在本地测试图 `public/maps/test.png`，演示页优先使用它，仅 Garden 可点击。可切换本地图片、调整详细标注显示阈值、复现同坐标重叠、切换实时坐标或开启调试取坐标。通过开发服务器打开 `/tests/browser-smoke.html` 可运行图片加载、切片加载、DOM 与指针事件回归检查；该检查使用合成事件，不等同于真机触屏测试。
 
-Vite 启动时会读取本地测试 PNG 的宽高。要测试渐进加载，可在同一目录放入对应的 `test.preview.webp`，然后重启 Vite。早于原图修改时间的预览图会被忽略。可使用 ImageMagick 生成预览图。
+Vite 会自动生成内置 SVG 的示例切片。对于本地 PNG，若 `public/maps/test/manifest.json` 或 `public/maps/test.tiles-complete/manifest.json` 的尺寸匹配，且清单不早于 PNG 修改时间，演示页会自动使用其切片。有可用切片时默认开启切片模式，可通过开关对比单图模式，或输入其他清单地址。修改本地地图文件后需重启 Vite。生成的地图资源被 Git 忽略，不随 npm 包发布。
+
+Vite 启动时会读取本地测试 PNG 的宽高。要测试单图模式的渐进加载，可在同一目录放入对应的 `test.preview.webp`，然后重启 Vite。早于原图修改时间的预览图会被忽略。可使用 ImageMagick 生成预览图。
 
 ```sh
 magick public/maps/test.png -resize "384x384>" -strip -quality 80 public/maps/test.preview.webp
@@ -360,9 +366,14 @@ npm 采用发布文件白名单，演示页、测试、`public/` 底图和开发
 src/
   index.js                        # 库入口
   types.d.ts                      # 公开类型声明
-  components/MyOwnMap.vue         # 组件本体
+  components/MyOwnMap.vue         # 主组件
+  components/MapImageLayer.vue    # 单图与渐进预览
+  components/MapTileLayer.vue     # 视野切片渲染
+  composables/mapTiles.js         # 清单、选层、请求队列与缓存
   composables/useMapTransform.js  # 纯响应式坐标换算逻辑（无 DOM）
   App.vue                         # 本地 demo（不随包发布）
+scripts/generate-tiles.mjs         # 离线切片工具（不随包发布）
+docs/tiles.md                      # 清单格式与组件接入说明
 dist/                             # 发布产物（已 gitignore）
 ```
 
