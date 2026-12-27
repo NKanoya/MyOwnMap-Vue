@@ -107,7 +107,13 @@ const annotations = [
 npm run tiles -- --input ./test.png --output ./public/maps/test
 ```
 
-工具生成多级无损 WebP 切片、预览图和 `manifest.json`，默认切片大小为 512px，也支持 PNG。详见 [离线切片工具](./docs/tiles.md)。当前组件暂未接入切片渲染。
+工具生成多级无损 WebP 切片、预览图和 `manifest.json`，默认切片大小为 512px，也支持 PNG。
+
+```vue
+<MyOwnMap tileSource="/maps/test/manifest.json" :annotations="annotations" />
+```
+
+组件根据倍率和屏幕像素密度选择层级，优先加载当前视野，再预加载周边一圈。支持预览兜底、缓存和失败重试。清单对象可通过 `baseUrl` 指定资源目录。详见 [切片工具与组件接入](./docs/tiles.md)。
 
 ### 取坐标模式
 
@@ -123,7 +129,8 @@ npm run tiles -- --input ./test.png --output ./public/maps/test
 
 | Prop | 类型 | 默认值 | 说明 |
 |------|------|--------|------|
-| `imageSrc` | `String` | *(必填)* | 底图图片地址。 |
+| `imageSrc` | `String` | 未设置 | 底图图片地址，与 `tileSource` 至少提供一项。 |
+| `tileSource` | `String \| TileManifest` | 未设置 | 切片清单 URL 或对象。与 `imageSrc` 同传时优先使用切片，不下载原图。 |
 | `imageAlt` | `String` | `'map'` | 图片的替代文本。 |
 | `imageWidth`、`imageHeight` | `Number` | 未设置 | 原图的像素宽高。两项都提供后即可提前初始化视图。 |
 | `previewSrc` | `String` | 未设置 | 可选的低清预览图地址，需与原图范围和宽高比一致。 |
@@ -292,8 +299,9 @@ const annotations = [
 | `annotation-click` | `annotation` 对象 | 点击或键盘激活可交互标注。 |
 | `annotation-hover` | `(annotation, mouseEvent)` | 鼠标进入可交互标注。 |
 | `view-ready` | 无 | 当前底图的视图首次初始化完成。需要容器宽高非零，可早于 `ready` 触发。 |
-| `ready` | 无 | 每次原图成功解码后触发，包括重试。 |
-| `error` | `{ imageSrc }` | 底图加载或解码失败。 |
+| `ready` | 无 | 原图成功解码后触发，或切片数据源的首个视野加载完成。 |
+| `tiles-load` | `{ state, level, loaded, total, failed }` | 当前视野切片加载状态，不包含周边预加载。 |
+| `error` | `{ imageSrc }` 或 `{ tileSource }` | 底图或切片清单加载失败。 |
 | `update:selectedAnnotationId` | `string \| number \| null` | 选择变化，供 `v-model:selectedAnnotationId` 使用。 |
 
 

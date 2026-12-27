@@ -111,7 +111,8 @@ from the origin" on the underlying image.
 
 | Prop | Type | Default | Description |
 |------|------|---------|-------------|
-| `imageSrc` | `String` | *(required)* | Base-map image URL. |
+| `imageSrc` | `String` | unset | Base-map image URL. Supply this or `tileSource`. |
+| `tileSource` | `String \| TileManifest` | unset | Tile manifest URL or object. Takes precedence over `imageSrc`. |
 | `imageAlt` | `String` | `'map'` | Alt text for the image. |
 | `imageWidth`, `imageHeight` | `Number` | unset | Original image width and height in pixels. Provide both to enable early navigation. |
 | `previewSrc` | `String` | unset | Optional smaller version of the same map, with matching bounds and aspect ratio. |
@@ -155,8 +156,38 @@ The tool holds one decoded level at a time and rejects animated/multi-page input
 Sharp is a development dependency and is excluded from the component runtime.
 
 See the [manifest and tool reference (Chinese)](./docs/tiles.md).
-The component does not yet render tile sources. The preview can already be used
-with `previewSrc` and the original dimensions alongside `imageSrc`.
+Load the generated manifest directly in the component.
+
+```vue
+<MyOwnMap
+  tileSource="/maps/test/manifest.json"
+  :origin="{ x: 800, y: 500 }"
+  :initialScale="2"
+  :annotations="annotations"
+/>
+```
+
+Manifest URLs resolve resources relative to the final response URL. Inline
+manifest objects can specify a directory `baseUrl` with a trailing slash,
+otherwise resources are relative to the current page directory.
+
+Tile mode initializes navigation from manifest dimensions and never mounts the
+full image, even when `imageSrc` is also supplied. It selects a resolution using
+zoom and device pixel ratio, prioritizes visible tiles from the center outward,
+then preloads one surrounding ring with at most six concurrent downloads.
+Obsolete requests are aborted. A preview covers areas awaiting tiles.
+
+The LRU cache targets 64 MiB of decoded pixels and 256 entries. Current tiles and
+their surrounding ring remain protected even if that exceeds the target.
+Each failed tile retries twice automatically. `retryImage()` retries failures
+without resetting the view. Switching sources or unmounting clears the cache.
+Cross-origin manifests and tiles require CORS headers. A page using CSP must
+allow the servers in `connect-src` and blob URLs in `img-src`.
+
+In tile mode, `ready` fires once when a viewport first finishes loading.
+`tiles-load` reports `{ state, level, loaded, total, failed }` for the current
+viewport, excluding prefetch. Manifest failures emit `error` with `{ tileSource }`.
+The demo includes a tile-mode switch, manifest URL input and live level/progress.
 
 ### Coordinate picking
 
@@ -342,8 +373,9 @@ const annotations = [
 | `annotation-click` | `annotation` | An interactive label is activated by click or keyboard. |
 | `annotation-hover` | `(annotation, mouseEvent)` | Pointer enters an interactive label. |
 | `view-ready` | None | The view is initialized for this source. May precede `ready` and requires a nonzero container size. |
-| `ready` | None | The full image has decoded successfully, including on retry. |
-| `error` | `{ imageSrc }` | The image fails to load or decode. The browser does not expose a precise network failure reason here. |
+| `ready` | None | Full image decoded, or the first tile viewport completed. |
+| `tiles-load` | `{ state, level, loaded, total, failed }` | Current viewport tile progress. |
+| `error` | `{ imageSrc }` or `{ tileSource }` | Image or tile manifest failed to load or validate. |
 | `update:selectedAnnotationId` | `string \| number \| null` | Selection changes; used by `v-model:selectedAnnotationId`. |
 
 

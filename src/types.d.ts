@@ -32,8 +32,43 @@ export type ViewChangePayload = {
   offsetY: number
   visibleUserRect: { x: number; y: number; w: number; h: number }
 }
+export type TileLevel = {
+  z: number
+  width: number
+  height: number
+  downsample: number
+  scaleX: number
+  scaleY: number
+  columns: number
+  rows: number
+}
+export type TileManifest = {
+  version: 1
+  width: number
+  height: number
+  tileSize: number
+  minZoom: 0
+  maxZoom: number
+  format: 'webp' | 'png'
+  overlap: 0
+  kernel?: 'nearest' | 'lanczos3'
+  preview?: string
+  url: string
+  levels: TileLevel[]
+  /** Directory URL for relative resources when passing a manifest object. */
+  baseUrl?: string
+}
+export type TileLoadPayload = {
+  state: 'loading' | 'ready' | 'error'
+  level: number | null
+  loaded: number
+  total: number
+  failed: number
+}
 export type MyOwnMapProps = {
-  imageSrc: string
+  /** Supply imageSrc or tileSource. tileSource takes precedence if both are provided. */
+  imageSrc?: string
+  tileSource?: string | TileManifest
   imageAlt?: string
   /** Full-resolution dimensions, in pixels. Supply both to enable early navigation. */
   imageWidth?: number
@@ -58,7 +93,8 @@ export type MyOwnMapProps = {
   selectedAnnotationId?: AnnotationId | null
   onViewReady?: () => void
   onReady?: () => void
-  onError?: (payload: { imageSrc: string }) => void
+  onError?: (payload: { imageSrc?: string; tileSource?: string | TileManifest }) => void
+  onTilesLoad?: (payload: TileLoadPayload) => void
   onViewChange?: (payload: ViewChangePayload) => void
   onAnnotationClick?: (annotation: Annotation) => void
   onAnnotationHover?: (annotation: Annotation, event: MouseEvent) => void

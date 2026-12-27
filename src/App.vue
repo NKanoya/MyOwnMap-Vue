@@ -1,5 +1,5 @@
 <script setup>
-import { computed, onBeforeUnmount, ref, h, defineComponent } from 'vue'
+import { computed, onBeforeUnmount, ref, h, defineComponent, watch } from 'vue'
 import MyOwnMap from './components/MyOwnMap.vue'
 
 const demoMap = __DEMO_MAP__
@@ -12,6 +12,12 @@ const demoOptions = builtIn ? { imageWidth: 1600, imageHeight: 1000 } : {
   previewSrc: demoMap.hasPreview ? `${import.meta.env.BASE_URL}maps/test.preview.webp` : undefined,
 }
 const imageSrc = ref(defaultImage)
+const defaultTileSource = (builtIn ? __BUILTIN_TILE_SOURCE__ : demoMap.tileSource)
+const tileSourceInput = ref(defaultTileSource ? import.meta.env.BASE_URL + defaultTileSource : '')
+const selectedTileSource = ref(tileSourceInput.value)
+const useTiles = ref(Boolean(defaultTileSource))
+const activeTileSource = computed(() => useTiles.value ? selectedTileSource.value : undefined)
+const tileStatus = ref(null)
 const imageName = ref(defaultName)
 const fileInput = ref(null)
 const mapRef = ref(null)
@@ -106,6 +112,7 @@ function useLocalImage(e) {
   const file = e.target.files?.[0]
   if (!file) return
   releaseImage()
+  useTiles.value = false
   objectUrl = URL.createObjectURL(file)
   lastClick.value = null
   view.value = null
@@ -114,6 +121,12 @@ function useLocalImage(e) {
   imageStatus.value = 'loading'
 }
 function restoreDemo() {
+  imageName.value = defaultName
+  if (activeTileSource.value || imageSrc.value !== defaultImage) {
+    useTiles.value = Boolean(defaultTileSource)
+    selectedTileSource.value = defaultTileSource ? import.meta.env.BASE_URL + defaultTileSource : ''
+    tileSourceInput.value = selectedTileSource.value
+  }
   if (imageSrc.value === defaultImage) {
     if (imageStatus.value === 'error') {
       imageStatus.value = 'loading'
@@ -130,6 +143,7 @@ function restoreDemo() {
   imageStatus.value = 'loading'
 }
 function showError() {
+  useTiles.value = false
   const brokenImage = 'data:image/png;base64,AA=='
   if (imageSrc.value === brokenImage) {
     mapRef.value.retryImage()
@@ -144,6 +158,22 @@ function showError() {
   imageStatus.value = 'loading'
 }
 function onClick(a) { lastClick.value = a; clickCount.value++ }
+function loadTileSource() {
+  if (!tileSourceInput.value.trim()) return
+  if (activeTileSource.value === tileSourceInput.value.trim()) {
+    imageStatus.value = 'loading'
+    mapRef.value.retryImage()
+    return
+  }
+  selectedTileSource.value = tileSourceInput.value.trim()
+  useTiles.value = true
+  imageName.value = '切片地图'
+}
+watch(activeTileSource, () => {
+  view.value = null
+  tileStatus.value = null
+  imageStatus.value = 'loading'
+})
 onBeforeUnmount(releaseImage)
 </script>
 
@@ -162,15 +192,23 @@ onBeforeUnmount(releaseImage)
     <div class="demo-workspace">
       <section class="demo-map-section" aria-label="地图演示">
         <MyOwnMap ref="mapRef" v-model:selectedAnnotationId="selectedId" :imageSrc="imageSrc" :origin="origin"
+          :tileSource="activeTileSource"
           v-bind="imageSrc === defaultImage ? demoOptions : {}"
           :annotations="annotations" :styles="styles" :icons="getIcon" :labelBold="labelBold" :pixelated="pixelated" :theme="theme" :debug="debug" :showCoordinate="showCoordinate"
           style="font-family: sans-serif" height="clamp(420px, 68vh, 720px)"
-          @view-change="view = $event" @ready="imageStatus = 'ready'" @error="imageStatus = 'error'" />
+          @view-change="view = $event" @ready="imageStatus = 'ready'" @error="imageStatus = 'error'"
+          @tiles-load="tileStatus = $event; imageStatus = $event.state" />
         <div class="demo-map-caption"><span>{{ imageName }}</span><span v-if="view">{{ (view.scale * 100).toFixed(1) }}% <i /> 原点 800, 500</span></div>
         <p class="demo-note">切换底图后沿用演示标注。主题切换仅改变控件。</p>
       </section>
       <aside class="demo-sidebar" aria-label="演示设置">
         <section class="demo-group"><h2>地图来源</h2><p>使用自己的图片，检查真实使用效果。</p>
+          <label class="demo-toggle"><span>按视野加载切片</span><input v-model="useTiles" :disabled="!selectedTileSource" type="checkbox" role="switch" /></label>
+          <label class="demo-source-label">切片清单地址
+            <input v-model="tileSourceInput" class="demo-source-input" type="text" placeholder="/maps/test/manifest.json" />
+          </label>
+          <button class="demo-text-button" :disabled="!tileSourceInput.trim()" @click="loadTileSource">加载切片地图</button>
+          <p v-if="tileStatus && activeTileSource" class="demo-small" aria-live="polite">层级 {{ tileStatus.level ?? '—' }} · 当前区域 {{ tileStatus.loaded }}/{{ tileStatus.total }}<span v-if="tileStatus.failed"> · {{ tileStatus.failed }} 块失败</span></p>
           <label class="demo-file-button">选择本地底图 <span aria-hidden="true">↗</span><input ref="fileInput" type="file" accept="image/*" @change="useLocalImage" /></label>
           <button class="demo-text-button" @click="restoreDemo">恢复演示地图</button>
           <p class="demo-small">图片仅在浏览器内读取。</p>
@@ -198,6 +236,8 @@ onBeforeUnmount(releaseImage)
 
 <style>
 body { margin: 0; font-family: 'Segoe UI', system-ui, sans-serif; }
+.demo-source-label { display: block; font-size: 12px; }
+.demo-source-input { box-sizing: border-box; display: block; width: 100%; margin-top: 8px; padding: 9px 10px; border: 1px solid var(--demo-line); border-radius: 8px; background: var(--demo-soft); color: var(--demo-text); font: inherit; }
 .demo-page { --demo-bg: #fff; --demo-text: #262626; --demo-muted: #858585; --demo-soft: #f5f5f5; --demo-line: #ededed; min-height: 100vh; box-sizing: border-box; padding: 0 36px 28px; background: var(--demo-bg); color: var(--demo-text); }
 .demo-page--dark { --demo-bg: #171717; --demo-text: #ececec; --demo-muted: #a0a0a0; --demo-soft: #262626; --demo-line: #303030; color-scheme: dark; }
 .demo-header, .demo-intro, .demo-workspace { max-width: 1440px; margin: 0 auto; }

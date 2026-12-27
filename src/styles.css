@@ -66,6 +66,10 @@
 }
 .cmap-image { image-rendering: pixelated; image-rendering: crisp-edges; }
 .cmap-image--smooth { image-rendering: auto; }
+.cmap-tile-preview { position: absolute; inset: 0; }
+.cmap-tile { position: absolute; max-width: none; max-height: none; pointer-events: none; image-rendering: pixelated; }
+.cmap-tile.cmap-image--smooth { image-rendering: auto; }
+.cmap-tile-masks { position: absolute; pointer-events: none; }
 
 /* Keep the controls independent of the host's button and map label fonts. */
 .cmap-controls {
