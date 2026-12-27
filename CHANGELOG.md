@@ -4,7 +4,7 @@
 [![license](https://img.shields.io/npm/l/@nkanoya/my-own-map-vue)](./LICENSE)
 [![downloads](https://img.shields.io/npm/dm/@nkanoya/my-own-map-vue)](https://www.npmjs.com/package/@nkanoya/my-own-map-vue)
 
-## Unreleased
+## v2.1.0
 
 - 新增离线图片切片工具，生成多级无损 WebP 或 PNG 切片、预览图及清单，支持透明像素、奇数宽高和 EXIF 方向。
 - 新增 `tileSource`，支持清单 URL 或对象；与 `imageSrc` 同传时优先加载切片，不下载原图。

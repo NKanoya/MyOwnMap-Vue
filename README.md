@@ -43,9 +43,9 @@ This component is **dependency-free** aside from Vue itself: the controls are
 plain HTML buttons styled inside the package. No extra setup is needed in the
 host project — you only need Vue >= 3.5.
 
-This README follows the repository code. Tile generation and `tileSource` are
-unreleased additions after npm `0.2.0`; the installation command above currently
-installs `0.2.0`. To try tiles before the next release, use a source checkout.
+Tile loading through `tileSource` is available starting with `2.1.0`. The offline
+tile generator is a repository tool and is not included in the npm package; use
+a source checkout to generate tiles.
 
 ---
 
