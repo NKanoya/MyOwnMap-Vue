@@ -25,6 +25,12 @@
   font-family: inherit;
   color-scheme: light;
 }
+.cmap-root:fullscreen {
+  width: 100% !important;
+  height: 100% !important;
+  background: var(--cmap-bg);
+}
+.cmap-root:fullscreen .cmap-container { border-radius: 0; }
 .cmap-root[data-theme='dark'] {
   --cmap-bg: #212121;
   --cmap-surface: #303030;
@@ -58,13 +64,14 @@
 .cmap-container--picking { cursor: crosshair; }
 .cmap-container--picking .cmap-label { pointer-events: none; }
 .cmap-container--panning, .cmap-container--panning .cmap-label { cursor: grabbing; }
-.cmap-world { position: absolute; inset: 0 auto auto 0; transform-origin: 0 0; will-change: transform; }
+.cmap-world { position: absolute; inset: 0 auto auto 0; transform-origin: 0 0; }
+.cmap-root:not(.cmap-root--pixelated) .cmap-world { will-change: transform; }
 .cmap-world--fit { inset: 0; }
 .cmap-world--fit img { object-fit: contain; }
 .cmap-image, .cmap-preview {
   display: block; width: 100%; height: 100%; max-width: none; max-height: none; pointer-events: none;
 }
-.cmap-image { image-rendering: pixelated; image-rendering: crisp-edges; }
+.cmap-image, .cmap-root--pixelated .cmap-preview { image-rendering: crisp-edges; image-rendering: pixelated; }
 .cmap-image--smooth { image-rendering: auto; }
 .cmap-tile-preview { position: absolute; inset: 0; }
 .cmap-tile { position: absolute; max-width: none; max-height: none; pointer-events: none; image-rendering: pixelated; }

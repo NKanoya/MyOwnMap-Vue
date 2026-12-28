@@ -67,9 +67,13 @@ const props = defineProps({
   // the anchor; if initialCenter is also omitted the origin is centered.
   initialScale: { type: Number, default: null },
 
+  // Positive natural-image scale limits; null retains automatic bounds.
+  minScale: { type: Number, default: null, validator: (v) => v == null || (Number.isFinite(v) && v > 0) },
+  maxScale: { type: Number, default: null, validator: (v) => v == null || (Number.isFinite(v) && v > 0) },
+
   // initial view center expressed in user coordinates (relative to origin).
   // Defaults to (0,0) — i.e. the origin itself. Ignored when initialScale is
-  // null (auto-fit always frames the whole image).
+  // null (auto-fit centers the image within the scale limits).
   initialCenter: {
     type: Object,
     default: () => ({ x: 0, y: 0 }),
@@ -78,11 +82,18 @@ const props = defineProps({
 
   // max background margin (px) allowed around the image when panning / zooming.
   // The map cannot be panned further than this past the container edge, nor
-  // zoomed out beyond fitting the container. Default 100.
+  // zoomed out beyond minScale (auto-fit by default). Default 100.
   boundaryMargin: { type: Number, default: 100 },
+
+  // Keep the viewport inside the map, including during zoom and resize.
+  constrainBounds: { type: Boolean, default: false },
 
   // show a live readout of the cursor's user-space coordinate
   showCoordinate: { type: Boolean, default: true },
+
+  // Show the fit-to-container action unless constrainBounds takes precedence.
+  // fitView remains available via ref and respects the boundary constraints.
+  showFitView: { type: Boolean, default: true },
 
   // number of decimals for the coordinate readout
   coordinatePrecision: { type: Number, default: 1 },
@@ -110,11 +121,16 @@ const {
   zoomBy,
   panBy,
   fitScale,
+  minScale,
   maxScale,
 } = useMapTransform()
 
 // ---- refs ----
+const rootRef = ref(null)
 const containerRef = ref(null)
+const fullscreenAvailable = ref(false)
+const isFullscreen = ref(false)
+const fullscreenPending = ref(false)
 const viewReady = ref(false)
 const naturalSize = ref(null)
 const loadState = ref('loading')
@@ -126,7 +142,8 @@ const notice = ref(null)
 let noticeTimer = null
 const zoomPercent = computed(() => `${Number((state.scale * 100).toFixed(1))}%`)
 const canZoomIn = computed(() => viewReady.value && state.scale < maxScale() - 1e-8)
-const canZoomOut = computed(() => viewReady.value && state.scale > fitScale() + 1e-8)
+const canZoomOut = computed(() => viewReady.value && state.scale > minScale() + 1e-8)
+const effectiveShowFitView = computed(() => props.showFitView && !props.constrainBounds)
 function showNotice(text) {
   clearTimeout(noticeTimer)
   notice.value = text
@@ -184,7 +201,11 @@ const buffered = shallowRef({ scale: 1, offsetX: 0, offsetY: 0 })
 // ---- view transform (what we bind to DOM) ----
 const worldStyle = computed(() => viewReady.value ? {
   width: `${state.imageW}px`, height: `${state.imageH}px`,
-  transform: `translate3d(${state.offsetX}px, ${state.offsetY}px, 0) scale(${state.scale})`,
+  // A forced compositor layer can resample the entire world after the images
+  // have been painted with nearest-neighbour filtering.
+  transform: props.pixelated
+    ? `translate(${state.offsetX}px, ${state.offsetY}px) scale(${state.scale})`
+    : `translate3d(${state.offsetX}px, ${state.offsetY}px, 0) scale(${state.scale})`,
 } : null)
 
 // Resolve a single annotation's style group, indexed by `a.style`. The group
@@ -289,19 +310,24 @@ function measureAndFit() {
   if (!firstView && w === state.imageW && h === state.imageH
     && rect.width === state.containerW && rect.height === state.containerH
     && props.origin.x === state.originX && props.origin.y === state.originY
-    && props.boundaryMargin === state.boundaryMargin) return
+    && props.boundaryMargin === state.boundaryMargin
+    && props.constrainBounds === state.constrainBounds
+    && props.minScale === state.minScale && props.maxScale === state.maxScale) return
   const center = screenToUser(state.containerW / 2, state.containerH / 2)
-  const wasFit = Math.abs(state.scale - fitScale()) < 1e-8
+  const scaleLimitsChanged = props.minScale !== state.minScale || props.maxScale !== state.maxScale
+  const wasFit = Math.abs(state.scale - Math.min(maxScale(), Math.max(minScale(), fitScale()))) < 1e-8
   configure({
     originX: props.origin.x, originY: props.origin.y,
     imageW: w, imageH: h,
     containerW: rect.width, containerH: rect.height,
     boundaryMargin: props.boundaryMargin,
+    constrainBounds: props.constrainBounds,
+    minScale: props.minScale, maxScale: props.maxScale,
   })
   if (firstView) {
     if (props.initialScale != null) centerAtScale(props.initialScale, props.initialCenter.x, props.initialCenter.y)
     else fitToContainer()
-  } else if (wasFit) fitToContainer()
+  } else if (wasFit && !scaleLimitsChanged) fitToContainer()
   else centerAtScale(state.scale, center.ux, center.uy)
   viewReady.value = true
   syncBuffered()
@@ -459,6 +485,26 @@ function emitViewChange() {
 }
 
 // ---- toolbar controls ----
+function onFullscreenChange() {
+  isFullscreen.value = document.fullscreenElement === rootRef.value
+  cancelPan()
+  onPointerLeaveContainer()
+  measureAndFit()
+}
+async function toggleFullscreen() {
+  const el = rootRef.value
+  if (!el || !fullscreenAvailable.value || fullscreenPending.value) return
+  fullscreenPending.value = true
+  cancelPan()
+  try {
+    if (document.fullscreenElement === el) await document.exitFullscreen()
+    else await el.requestFullscreen()
+  } catch {
+    if (!disposed) showNotice('全屏切换失败，请重试')
+  } finally {
+    if (!disposed) fullscreenPending.value = false
+  }
+}
 function zoomIn() {
   if (!canZoomIn.value) return
   const cx = state.containerW / 2
@@ -494,6 +540,8 @@ function resetView() {
 // ---- lifecycle ----
 let resizeObserver = null
 onMounted(() => {
+  fullscreenAvailable.value = Boolean(document.fullscreenEnabled && rootRef.value?.requestFullscreen)
+  document.addEventListener('fullscreenchange', onFullscreenChange)
   window.addEventListener('keydown', onEscape)
   measureAndFit()
   if (!props.tileSource && !props.imageSrc) onImageError()
@@ -505,6 +553,7 @@ onBeforeUnmount(() => {
   copyRequest++
   clearTimeout(feedbackTimer)
   clearTimeout(noticeTimer)
+  document.removeEventListener('fullscreenchange', onFullscreenChange)
   window.removeEventListener('keydown', onEscape)
   resizeObserver?.disconnect()
   cancelPan()
@@ -514,7 +563,7 @@ watch(() => props.tileSource || props.imageSrc, prepareImage, { deep: true })
 watch(canPickCoordinates, enabled => {
   if (!enabled && pickingCoordinates.value) setCoordinatePicking(false)
 })
-watch(() => [props.tileSource, props.imageSrc, props.imageWidth, props.imageHeight, props.origin.x, props.origin.y, props.boundaryMargin],
+watch(() => [props.tileSource, props.imageSrc, props.imageWidth, props.imageHeight, props.origin.x, props.origin.y, props.boundaryMargin, props.constrainBounds, props.minScale, props.maxScale],
   measureAndFit, { flush: 'post' })
 watch(() => props.annotations, () => {
   if (selectedId.value != null && !props.annotations.flat().some(a => a.id === selectedId.value && isActionableAnnotation(a))) selectAnnotation(null)
@@ -522,14 +571,14 @@ watch(() => props.annotations, () => {
 
 // ---- public API (exposed for parent ref usage) ----
 defineExpose({
-  zoomIn, zoomOut, resetView, fitView, retryImage,
+  zoomIn, zoomOut, resetView, fitView, retryImage, toggleFullscreen,
   userToScreen, screenToUser,
   getScale: () => state.scale,
 })
 </script>
 
 <template>
-  <div class="cmap-root" :data-theme="theme" :style="{ width, height }">
+  <div ref="rootRef" class="cmap-root" :class="{ 'cmap-root--pixelated': pixelated }" :data-theme="theme" :style="{ width, height }">
     <div ref="containerRef" class="cmap-container"
       :class="{ 'cmap-container--picking': pickingCoordinates, 'cmap-container--panning': pan?.moved }"
       :aria-busy="!viewReady && loadState === 'loading'" :aria-label="imageAlt"
@@ -642,13 +691,22 @@ defineExpose({
           <button type="button" class="cmap-btn" aria-label="放大" :disabled="!canZoomIn" @click="zoomIn"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14" /></svg></button>
         </span>
         <span class="cmap-divider" aria-hidden="true" />
-        <span class="cmap-control" data-tooltip="显示全图">
+        <span v-if="effectiveShowFitView" class="cmap-control" data-tooltip="显示全图">
           <button type="button" class="cmap-btn" aria-label="显示全图" :disabled="!viewReady" @click="fitView">
             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 4H5a2 2 0 0 0-2 2v2m13-4h3a2 2 0 0 1 2 2v2M3 16v2a2 2 0 0 0 2 2h3m8 0h3a2 2 0 0 0 2-2v-2" /><rect x="7" y="9" width="10" height="6" rx="1" /></svg>
           </button>
         </span>
         <span class="cmap-control" data-tooltip="恢复初始视图">
           <button type="button" class="cmap-btn" aria-label="恢复初始视图" :disabled="!viewReady" @click="resetView"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 10a8 8 0 1 1 1 6M4 4v6h6" /></svg></button>
+        </span>
+        <span v-if="fullscreenAvailable" class="cmap-control" :data-tooltip="isFullscreen ? '退出全屏 · Esc' : '全屏显示'">
+          <button type="button" class="cmap-btn" :aria-label="isFullscreen ? '退出全屏' : '全屏显示'"
+            :aria-pressed="isFullscreen" :disabled="fullscreenPending" @click="toggleFullscreen">
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <path v-if="isFullscreen" d="M3 8h5V3m8 0v5h5M3 16h5v5m8 0v-5h5" />
+              <path v-else d="M8 3H3v5m13-5h5v5M3 16v5h5m8 0h5v-5" />
+            </svg>
+          </button>
         </span>
       </div>
     </div>

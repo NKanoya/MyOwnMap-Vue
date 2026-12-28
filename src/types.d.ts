@@ -84,9 +84,18 @@ export type MyOwnMapProps = {
   icons?: (descriptor: string | object) => unknown
   pixelated?: boolean
   initialScale?: number | null
+  /** Positive image scale; null defaults to fit, capped by maxScale. */
+  minScale?: number | null
+  /** Positive image scale; null defaults to max(50, fit). Wins over minScale. */
+  maxScale?: number | null
   initialCenter?: Origin
   boundaryMargin?: number
+  /** Keep the viewport inside the map. Defaults to false; overrides margin and scales below cover. */
+  constrainBounds?: boolean
   showCoordinate?: boolean
+  /** Show the full-map toolbar button unless constrainBounds is true. Defaults to true.
+   * fitView() remains available and respects boundary constraints. */
+  showFitView?: boolean
   coordinatePrecision?: number
   debug?: boolean
   theme?: 'light' | 'dark' | 'auto'
@@ -105,6 +114,8 @@ export interface MyOwnMapHandle {
   zoomOut(): void
   resetView(): void
   fitView(): void
+  /** Enter or exit browser fullscreen. Call from a user gesture. */
+  toggleFullscreen(): Promise<void>
   retryImage(): void
   getScale(): number
   userToScreen(ux: number, uy: number): { sx: number; sy: number }
@@ -121,6 +132,9 @@ export type MapTransformState = {
   imageW: number
   imageH: number
   boundaryMargin: number
+  constrainBounds: boolean
+  minScale: number | null
+  maxScale: number | null
 }
 export declare const MyOwnMap: DefineComponent<MyOwnMapProps, MyOwnMapHandle>
 export declare function install(app: App): void
@@ -134,6 +148,7 @@ export declare function useMapTransform(): {
   fitToContainer(): void
   centerAtScale(scale: number, userX: number, userY: number): void
   fitScale(): number
+  minScale(): number
   maxScale(): number
   clampOffset(): void
   zoomAt(anchorX: number, anchorY: number, factor: number): void

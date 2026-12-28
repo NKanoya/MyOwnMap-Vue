@@ -23,9 +23,12 @@ export function useMapTransform() {
     imageW: 0,
     imageH: 0,
     boundaryMargin: 100,
+    constrainBounds: false,
+    minScale: null,
+    maxScale: null,
   })
 
-  function configure({ originX = 0, originY = 0, imageW = 0, imageH = 0, containerW = 0, containerH = 0, boundaryMargin = 100 }) {
+  function configure({ originX = 0, originY = 0, imageW = 0, imageH = 0, containerW = 0, containerH = 0, boundaryMargin = 100, constrainBounds = false, minScale = null, maxScale = null }) {
     state.originX = originX
     state.originY = originY
     state.imageW = imageW
@@ -33,17 +36,26 @@ export function useMapTransform() {
     state.containerW = containerW
     state.containerH = containerH
     state.boundaryMargin = boundaryMargin
+    state.constrainBounds = constrainBounds
+    state.minScale = validScale(minScale) ? minScale : null
+    state.maxScale = validScale(maxScale) ? maxScale : null
   }
 
-  // the smallest scale that still covers the container in both dimensions
+  // The scale that fits the entire image inside the container.
   function fitScale() {
     if (!state.imageW || !state.imageH || !state.containerW || !state.containerH) return 0.02
     return Math.min(state.containerW / state.imageW, state.containerH / state.imageH)
   }
 
+  // Smallest scale that covers both container axes without exposing background.
+  function coverScale() {
+    if (!state.imageW || !state.imageH || !state.containerW || !state.containerH) return fitScale()
+    return Math.max(state.containerW / state.imageW, state.containerH / state.imageH)
+  }
+
   // keep the mapped image within container bounds + an allowed background margin
   function clampOffset() {
-    const m = state.boundaryMargin
+    const m = state.constrainBounds ? 0 : state.boundaryMargin
     const imgW = state.imageW * state.scale
     const imgH = state.imageH * state.scale
 
@@ -90,7 +102,7 @@ export function useMapTransform() {
   // fit image inside the container, centered
   function fitToContainer() {
     if (!state.imageW || !state.imageH || !state.containerW || !state.containerH) return
-    const s = Math.min(state.containerW / state.imageW, state.containerH / state.imageH)
+    const s = clampScale(fitScale())
     state.scale = s
     state.offsetX = (state.containerW - state.imageW * s) / 2
     state.offsetY = (state.containerH - state.imageH * s) / 2
@@ -107,16 +119,25 @@ export function useMapTransform() {
   }
 
   function maxScale() {
-    return Math.max(50, fitScale())
+    const max = state.maxScale ?? Math.max(50, fitScale())
+    return state.constrainBounds ? Math.max(max, coverScale()) : max
+  }
+
+  function minScale() {
+    // The maximum takes precedence if the configured range is inverted.
+    const min = state.minScale ?? fitScale()
+    return Math.min(state.constrainBounds ? Math.max(min, coverScale()) : min, maxScale())
+  }
+
+  function validScale(scale) {
+    return Number.isFinite(scale) && scale > 0
   }
 
   function clampScale(scale) {
-    return Number.isFinite(scale) && scale > 0
-      ? Math.min(maxScale(), Math.max(fitScale(), scale)) : fitScale()
+    return Math.min(maxScale(), Math.max(minScale(), validScale(scale) ? scale : fitScale()))
   }
 
-  // zoom while keeping the screen point (anchorX, anchorY) fixed; clamp scale to
-  // never go below fitScale (whole image stays at least covering the container)
+  // Zoom around a fixed screen point, within the effective scale range.
   function zoomAt(anchorX, anchorY, factor) {
     transformGesture(anchorX, anchorY, anchorX, anchorY, factor)
   }
@@ -158,6 +179,7 @@ export function useMapTransform() {
     fitToContainer,
     centerAtScale,
     fitScale,
+    minScale,
     maxScale,
     clampOffset,
     zoomAt,
