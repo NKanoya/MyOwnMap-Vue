@@ -137,7 +137,7 @@ from the origin" on the underlying image.
 | `icons` | `Function` | `null` | Icon resolver: `(desc) => Component \| { component, props } \| null`. Receives the annotation's `icon` field and returns a Vue component, or `{ component, props }` to also pass props. Leave `null` to treat `icon` as a plain image URL. |
 | `styles` | `Array<{ fontSize?, fontWeight?, color?, stroke?, textShadow?, iconColor?, iconBg? }>` | `[]` | Per-label style groups. Each annotation points at one via its `style` index; omitted fields and out-of-range / `-1` indices fall back to the component defaults. Independent of `visible`. |
 | `showCoordinate` | `Boolean` | `true` | Show the live cursor coordinate readout. |
-| `showFitView` | `Boolean` | `true` | Show the full-map toolbar button; `fitView()` remains available via ref. |
+| `showFitView` | `Boolean` | `true` | Show the full-map toolbar button unless `constrainBounds` is `true`. Both may be `false`. `fitView()` remains available via ref and respects boundary constraints. |
 | `minScale` | `Number\|null` | `null` | Minimum zoom (1 = 100%). Defaults to the fit scale, capped by the effective maximum. |
 | `maxScale` | `Number\|null` | `null` | Maximum zoom (1 = 100%). Defaults to the larger of 50 and the fit scale. |
 | `coordinatePrecision` | `Number` | `1` | Decimal places in the readout. |

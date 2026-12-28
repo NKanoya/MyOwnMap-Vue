@@ -152,7 +152,7 @@ npm run tiles -- --input ./test.png --output ./public/maps/test
 | `icons` | `Function` | `null` | 图标解析器：`(desc) => 组件 \| { component, props } \| null`。接收标注的 `icon` 字段（如 `{lucide:'Home'}`），可返回 Vue 组件或携带 props 的对象。为 `null` 时 `icon` 被当作图片 URL 处理。 |
 | `styles` | `Array<{ fontSize?, fontWeight?, color?, stroke?, textShadow?, iconColor?, iconBg? }>` | `[]` | 标注样式组。每个标注通过 `style` 字段引用一个下标；组内未填写的字段、以及越界 / `-1` 下标均回退到组件默认样式。 |
 | `showCoordinate` | `Boolean` | `true` | 是否显示光标的实时坐标读数。 |
-| `showFitView` | `Boolean` | `true` | 是否显示工具栏的“显示全图”按钮；不影响通过 ref 调用 `fitView()`。 |
+| `showFitView` | `Boolean` | `true` | 是否显示工具栏的“显示全图”按钮。`constrainBounds` 为 `true` 时优先限制边界并隐藏此按钮；两者均可为 `false`。通过 ref 调用 `fitView()` 仍可用，且遵守边界限制。 |
 | `minScale` | `Number\|null` | `null` | 最小缩放倍率（1 = 100%）。默认使用适配容器的倍率，且不超过有效最大值。 |
 | `maxScale` | `Number\|null` | `null` | 最大缩放倍率（1 = 100%）。默认取 50 与适配容器倍率中的较大值。 |
 | `coordinatePrecision` | `Number` | `1` | 坐标读数的小数位数。 |

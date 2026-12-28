@@ -91,7 +91,8 @@ const props = defineProps({
   // show a live readout of the cursor's user-space coordinate
   showCoordinate: { type: Boolean, default: true },
 
-  // Show the fit-to-container toolbar action; fitView remains available via ref.
+  // Show the fit-to-container action unless constrainBounds takes precedence.
+  // fitView remains available via ref and respects the boundary constraints.
   showFitView: { type: Boolean, default: true },
 
   // number of decimals for the coordinate readout
@@ -142,6 +143,7 @@ let noticeTimer = null
 const zoomPercent = computed(() => `${Number((state.scale * 100).toFixed(1))}%`)
 const canZoomIn = computed(() => viewReady.value && state.scale < maxScale() - 1e-8)
 const canZoomOut = computed(() => viewReady.value && state.scale > minScale() + 1e-8)
+const effectiveShowFitView = computed(() => props.showFitView && !props.constrainBounds)
 function showNotice(text) {
   clearTimeout(noticeTimer)
   notice.value = text
@@ -689,7 +691,7 @@ defineExpose({
           <button type="button" class="cmap-btn" aria-label="放大" :disabled="!canZoomIn" @click="zoomIn"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14" /></svg></button>
         </span>
         <span class="cmap-divider" aria-hidden="true" />
-        <span v-if="showFitView" class="cmap-control" data-tooltip="显示全图">
+        <span v-if="effectiveShowFitView" class="cmap-control" data-tooltip="显示全图">
           <button type="button" class="cmap-btn" aria-label="显示全图" :disabled="!viewReady" @click="fitView">
             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 4H5a2 2 0 0 0-2 2v2m13-4h3a2 2 0 0 1 2 2v2M3 16v2a2 2 0 0 0 2 2h3m8 0h3a2 2 0 0 0 2-2v-2" /><rect x="7" y="9" width="10" height="6" rx="1" /></svg>
           </button>

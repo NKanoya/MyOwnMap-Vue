@@ -93,7 +93,8 @@ export type MyOwnMapProps = {
   /** Keep the viewport inside the map. Defaults to false; overrides margin and scales below cover. */
   constrainBounds?: boolean
   showCoordinate?: boolean
-  /** Show the full-map toolbar button. Defaults to true; does not disable fitView(). */
+  /** Show the full-map toolbar button unless constrainBounds is true. Defaults to true.
+   * fitView() remains available and respects boundary constraints. */
   showFitView?: boolean
   coordinatePrecision?: number
   debug?: boolean

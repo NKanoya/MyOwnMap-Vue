@@ -26,6 +26,7 @@ let emitted = 0
 const writes = []
 const debug = ref()
 const showFitView = ref()
+const constrainBounds = ref(false)
 const minScale = ref(null)
 const maxScale = ref(null)
 Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { async writeText(text) { writes.push(text) } } })
@@ -34,7 +35,7 @@ createApp({
   render: () => h(MyOwnMap, {
     ref: value => { map = value }, imageSrc, width: '800px', height: '500px',
     origin: { x: 1000, y: 750 }, initialScale: 1, debug: debug.value, showFitView: showFitView.value,
-    minScale: minScale.value, maxScale: maxScale.value,
+    minScale: minScale.value, maxScale: maxScale.value, constrainBounds: constrainBounds.value,
     annotations: [
       { id: 1, x: -120, y: -100, text: 'Plain' },
       { id: 2, x: 0, y: 0, text: 'Callback', onClick() { callbacks++ } },
@@ -74,6 +75,20 @@ try {
   showFitView.value = true
   await tick()
   check(Boolean(fitButton()), 'showFitView=true restores the full-map button')
+  constrainBounds.value = true
+  await tick()
+  check(!fitButton(), 'boundary constraints take priority when both props are true')
+  map.fitView()
+  check(Math.abs(map.getScale() - 0.4) < 1e-6, 'programmatic fit still respects boundary constraints')
+  showFitView.value = false
+  await tick()
+  check(!fitButton() && Math.abs(map.getScale() - 0.4) < 1e-6, 'hiding fit does not disable boundary constraints')
+  constrainBounds.value = false
+  await tick()
+  check(!fitButton(), 'both props may be false')
+  showFitView.value = true
+  await tick()
+  check(Boolean(fitButton()), 'the requested button returns when boundary constraints are disabled')
   map.resetView()
   minScale.value = 0.75
   maxScale.value = 0.8
