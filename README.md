@@ -133,6 +133,7 @@ from the origin" on the underlying image.
 | `initialScale` | `Number\|null` | `null` | Initial zoom scale (multiple of natural size). When `null` the image auto-fits the container. When set, `initialCenter` is used as the anchor. |
 | `initialCenter` | `{ x, y }` | `{ x: 0, y: 0 }` | Initial view center in user coordinates (relative to origin). Ignored when `initialScale` is `null`. |
 | `boundaryMargin` | `Number` | `100` | Max background margin (px) allowed when panning. Images smaller than the container stay centered; zoom limits are set by `minScale` / `maxScale`. |
+| `constrainBounds` | `Boolean` | `false` | Keep the viewport inside the map. Ignores `boundaryMargin`, stops panning at edges and corrects zoom offsets. Zoom cannot go below the scale needed to cover the container, even with lower `minScale` / `maxScale` values. |
 | `icons` | `Function` | `null` | Icon resolver: `(desc) => Component \| { component, props } \| null`. Receives the annotation's `icon` field and returns a Vue component, or `{ component, props }` to also pass props. Leave `null` to treat `icon` as a plain image URL. |
 | `styles` | `Array<{ fontSize?, fontWeight?, color?, stroke?, textShadow?, iconColor?, iconBg? }>` | `[]` | Per-label style groups. Each annotation points at one via its `style` index; omitted fields and out-of-range / `-1` indices fall back to the component defaults. Independent of `visible`. |
 | `showCoordinate` | `Boolean` | `true` | Show the live cursor coordinate readout. |

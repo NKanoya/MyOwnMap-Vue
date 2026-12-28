@@ -90,6 +90,8 @@ export type MyOwnMapProps = {
   maxScale?: number | null
   initialCenter?: Origin
   boundaryMargin?: number
+  /** Keep the viewport inside the map. Defaults to false; overrides margin and scales below cover. */
+  constrainBounds?: boolean
   showCoordinate?: boolean
   /** Show the full-map toolbar button. Defaults to true; does not disable fitView(). */
   showFitView?: boolean
@@ -129,6 +131,7 @@ export type MapTransformState = {
   imageW: number
   imageH: number
   boundaryMargin: number
+  constrainBounds: boolean
   minScale: number | null
   maxScale: number | null
 }

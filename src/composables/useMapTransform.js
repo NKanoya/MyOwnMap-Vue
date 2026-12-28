@@ -23,11 +23,12 @@ export function useMapTransform() {
     imageW: 0,
     imageH: 0,
     boundaryMargin: 100,
+    constrainBounds: false,
     minScale: null,
     maxScale: null,
   })
 
-  function configure({ originX = 0, originY = 0, imageW = 0, imageH = 0, containerW = 0, containerH = 0, boundaryMargin = 100, minScale = null, maxScale = null }) {
+  function configure({ originX = 0, originY = 0, imageW = 0, imageH = 0, containerW = 0, containerH = 0, boundaryMargin = 100, constrainBounds = false, minScale = null, maxScale = null }) {
     state.originX = originX
     state.originY = originY
     state.imageW = imageW
@@ -35,6 +36,7 @@ export function useMapTransform() {
     state.containerW = containerW
     state.containerH = containerH
     state.boundaryMargin = boundaryMargin
+    state.constrainBounds = constrainBounds
     state.minScale = validScale(minScale) ? minScale : null
     state.maxScale = validScale(maxScale) ? maxScale : null
   }
@@ -45,9 +47,15 @@ export function useMapTransform() {
     return Math.min(state.containerW / state.imageW, state.containerH / state.imageH)
   }
 
+  // Smallest scale that covers both container axes without exposing background.
+  function coverScale() {
+    if (!state.imageW || !state.imageH || !state.containerW || !state.containerH) return fitScale()
+    return Math.max(state.containerW / state.imageW, state.containerH / state.imageH)
+  }
+
   // keep the mapped image within container bounds + an allowed background margin
   function clampOffset() {
-    const m = state.boundaryMargin
+    const m = state.constrainBounds ? 0 : state.boundaryMargin
     const imgW = state.imageW * state.scale
     const imgH = state.imageH * state.scale
 
@@ -111,12 +119,14 @@ export function useMapTransform() {
   }
 
   function maxScale() {
-    return state.maxScale ?? Math.max(50, fitScale())
+    const max = state.maxScale ?? Math.max(50, fitScale())
+    return state.constrainBounds ? Math.max(max, coverScale()) : max
   }
 
   function minScale() {
     // The maximum takes precedence if the configured range is inverted.
-    return Math.min(state.minScale ?? fitScale(), maxScale())
+    const min = state.minScale ?? fitScale()
+    return Math.min(state.constrainBounds ? Math.max(min, coverScale()) : min, maxScale())
   }
 
   function validScale(scale) {

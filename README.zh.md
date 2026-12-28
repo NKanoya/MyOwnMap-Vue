@@ -148,6 +148,7 @@ npm run tiles -- --input ./test.png --output ./public/maps/test
 | `initialScale` | `Number\|null` | `null` | 初始缩放倍率（相对于图片原始尺寸）。`null` 时自动适配容器；设了则以 `initialCenter` 为锚点。 |
 | `initialCenter` | `{ x, y }` | `{ x: 0, y: 0 }` | 初始视口中心（用户坐标，相对原点）。`initialScale` 为 `null` 时忽略。 |
 | `boundaryMargin` | `Number` | `100` | 平移时允许的最大背景边距（px）。图片小于容器时保持居中；缩放边界由 `minScale` / `maxScale` 控制。 |
+| `constrainBounds` | `Boolean` | `false` | 限制视口始终位于地图内。开启后忽略 `boundaryMargin`，拖动到边缘停止，缩放自动修正偏移；倍率不会低于铺满容器所需值，即使设置了更低的 `minScale` / `maxScale`。 |
 | `icons` | `Function` | `null` | 图标解析器：`(desc) => 组件 \| { component, props } \| null`。接收标注的 `icon` 字段（如 `{lucide:'Home'}`），可返回 Vue 组件或携带 props 的对象。为 `null` 时 `icon` 被当作图片 URL 处理。 |
 | `styles` | `Array<{ fontSize?, fontWeight?, color?, stroke?, textShadow?, iconColor?, iconBg? }>` | `[]` | 标注样式组。每个标注通过 `style` 字段引用一个下标；组内未填写的字段、以及越界 / `-1` 下标均回退到组件默认样式。 |
 | `showCoordinate` | `Boolean` | `true` | 是否显示光标的实时坐标读数。 |

@@ -85,6 +85,9 @@ const props = defineProps({
   // zoomed out beyond minScale (auto-fit by default). Default 100.
   boundaryMargin: { type: Number, default: 100 },
 
+  // Keep the viewport inside the map, including during zoom and resize.
+  constrainBounds: { type: Boolean, default: false },
+
   // show a live readout of the cursor's user-space coordinate
   showCoordinate: { type: Boolean, default: true },
 
@@ -306,6 +309,7 @@ function measureAndFit() {
     && rect.width === state.containerW && rect.height === state.containerH
     && props.origin.x === state.originX && props.origin.y === state.originY
     && props.boundaryMargin === state.boundaryMargin
+    && props.constrainBounds === state.constrainBounds
     && props.minScale === state.minScale && props.maxScale === state.maxScale) return
   const center = screenToUser(state.containerW / 2, state.containerH / 2)
   const scaleLimitsChanged = props.minScale !== state.minScale || props.maxScale !== state.maxScale
@@ -315,6 +319,7 @@ function measureAndFit() {
     imageW: w, imageH: h,
     containerW: rect.width, containerH: rect.height,
     boundaryMargin: props.boundaryMargin,
+    constrainBounds: props.constrainBounds,
     minScale: props.minScale, maxScale: props.maxScale,
   })
   if (firstView) {
@@ -556,7 +561,7 @@ watch(() => props.tileSource || props.imageSrc, prepareImage, { deep: true })
 watch(canPickCoordinates, enabled => {
   if (!enabled && pickingCoordinates.value) setCoordinatePicking(false)
 })
-watch(() => [props.tileSource, props.imageSrc, props.imageWidth, props.imageHeight, props.origin.x, props.origin.y, props.boundaryMargin, props.minScale, props.maxScale],
+watch(() => [props.tileSource, props.imageSrc, props.imageWidth, props.imageHeight, props.origin.x, props.origin.y, props.boundaryMargin, props.constrainBounds, props.minScale, props.maxScale],
   measureAndFit, { flush: 'post' })
 watch(() => props.annotations, () => {
   if (selectedId.value != null && !props.annotations.flat().some(a => a.id === selectedId.value && isActionableAnnotation(a))) selectAnnotation(null)
