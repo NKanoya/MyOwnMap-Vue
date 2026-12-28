@@ -84,6 +84,10 @@ export type MyOwnMapProps = {
   icons?: (descriptor: string | object) => unknown
   pixelated?: boolean
   initialScale?: number | null
+  /** Positive image scale; null defaults to fit, capped by maxScale. */
+  minScale?: number | null
+  /** Positive image scale; null defaults to max(50, fit). Wins over minScale. */
+  maxScale?: number | null
   initialCenter?: Origin
   boundaryMargin?: number
   showCoordinate?: boolean
@@ -125,6 +129,8 @@ export type MapTransformState = {
   imageW: number
   imageH: number
   boundaryMargin: number
+  minScale: number | null
+  maxScale: number | null
 }
 export declare const MyOwnMap: DefineComponent<MyOwnMapProps, MyOwnMapHandle>
 export declare function install(app: App): void
@@ -138,6 +144,7 @@ export declare function useMapTransform(): {
   fitToContainer(): void
   centerAtScale(scale: number, userX: number, userY: number): void
   fitScale(): number
+  minScale(): number
   maxScale(): number
   clampOffset(): void
   zoomAt(anchorX: number, anchorY: number, factor: number): void

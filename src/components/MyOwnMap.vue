@@ -67,9 +67,13 @@ const props = defineProps({
   // the anchor; if initialCenter is also omitted the origin is centered.
   initialScale: { type: Number, default: null },
 
+  // Positive natural-image scale limits; null retains automatic bounds.
+  minScale: { type: Number, default: null, validator: (v) => v == null || (Number.isFinite(v) && v > 0) },
+  maxScale: { type: Number, default: null, validator: (v) => v == null || (Number.isFinite(v) && v > 0) },
+
   // initial view center expressed in user coordinates (relative to origin).
   // Defaults to (0,0) — i.e. the origin itself. Ignored when initialScale is
-  // null (auto-fit always frames the whole image).
+  // null (auto-fit centers the image within the scale limits).
   initialCenter: {
     type: Object,
     default: () => ({ x: 0, y: 0 }),
@@ -78,7 +82,7 @@ const props = defineProps({
 
   // max background margin (px) allowed around the image when panning / zooming.
   // The map cannot be panned further than this past the container edge, nor
-  // zoomed out beyond fitting the container. Default 100.
+  // zoomed out beyond minScale (auto-fit by default). Default 100.
   boundaryMargin: { type: Number, default: 100 },
 
   // show a live readout of the cursor's user-space coordinate
@@ -113,6 +117,7 @@ const {
   zoomBy,
   panBy,
   fitScale,
+  minScale,
   maxScale,
 } = useMapTransform()
 
@@ -133,7 +138,7 @@ const notice = ref(null)
 let noticeTimer = null
 const zoomPercent = computed(() => `${Number((state.scale * 100).toFixed(1))}%`)
 const canZoomIn = computed(() => viewReady.value && state.scale < maxScale() - 1e-8)
-const canZoomOut = computed(() => viewReady.value && state.scale > fitScale() + 1e-8)
+const canZoomOut = computed(() => viewReady.value && state.scale > minScale() + 1e-8)
 function showNotice(text) {
   clearTimeout(noticeTimer)
   notice.value = text
@@ -191,7 +196,11 @@ const buffered = shallowRef({ scale: 1, offsetX: 0, offsetY: 0 })
 // ---- view transform (what we bind to DOM) ----
 const worldStyle = computed(() => viewReady.value ? {
   width: `${state.imageW}px`, height: `${state.imageH}px`,
-  transform: `translate3d(${state.offsetX}px, ${state.offsetY}px, 0) scale(${state.scale})`,
+  // A forced compositor layer can resample the entire world after the images
+  // have been painted with nearest-neighbour filtering.
+  transform: props.pixelated
+    ? `translate(${state.offsetX}px, ${state.offsetY}px) scale(${state.scale})`
+    : `translate3d(${state.offsetX}px, ${state.offsetY}px, 0) scale(${state.scale})`,
 } : null)
 
 // Resolve a single annotation's style group, indexed by `a.style`. The group
@@ -296,19 +305,22 @@ function measureAndFit() {
   if (!firstView && w === state.imageW && h === state.imageH
     && rect.width === state.containerW && rect.height === state.containerH
     && props.origin.x === state.originX && props.origin.y === state.originY
-    && props.boundaryMargin === state.boundaryMargin) return
+    && props.boundaryMargin === state.boundaryMargin
+    && props.minScale === state.minScale && props.maxScale === state.maxScale) return
   const center = screenToUser(state.containerW / 2, state.containerH / 2)
-  const wasFit = Math.abs(state.scale - fitScale()) < 1e-8
+  const scaleLimitsChanged = props.minScale !== state.minScale || props.maxScale !== state.maxScale
+  const wasFit = Math.abs(state.scale - Math.min(maxScale(), Math.max(minScale(), fitScale()))) < 1e-8
   configure({
     originX: props.origin.x, originY: props.origin.y,
     imageW: w, imageH: h,
     containerW: rect.width, containerH: rect.height,
     boundaryMargin: props.boundaryMargin,
+    minScale: props.minScale, maxScale: props.maxScale,
   })
   if (firstView) {
     if (props.initialScale != null) centerAtScale(props.initialScale, props.initialCenter.x, props.initialCenter.y)
     else fitToContainer()
-  } else if (wasFit) fitToContainer()
+  } else if (wasFit && !scaleLimitsChanged) fitToContainer()
   else centerAtScale(state.scale, center.ux, center.uy)
   viewReady.value = true
   syncBuffered()
@@ -544,7 +556,7 @@ watch(() => props.tileSource || props.imageSrc, prepareImage, { deep: true })
 watch(canPickCoordinates, enabled => {
   if (!enabled && pickingCoordinates.value) setCoordinatePicking(false)
 })
-watch(() => [props.tileSource, props.imageSrc, props.imageWidth, props.imageHeight, props.origin.x, props.origin.y, props.boundaryMargin],
+watch(() => [props.tileSource, props.imageSrc, props.imageWidth, props.imageHeight, props.origin.x, props.origin.y, props.boundaryMargin, props.minScale, props.maxScale],
   measureAndFit, { flush: 'post' })
 watch(() => props.annotations, () => {
   if (selectedId.value != null && !props.annotations.flat().some(a => a.id === selectedId.value && isActionableAnnotation(a))) selectAnnotation(null)
@@ -559,7 +571,7 @@ defineExpose({
 </script>
 
 <template>
-  <div ref="rootRef" class="cmap-root" :data-theme="theme" :style="{ width, height }">
+  <div ref="rootRef" class="cmap-root" :class="{ 'cmap-root--pixelated': pixelated }" :data-theme="theme" :style="{ width, height }">
     <div ref="containerRef" class="cmap-container"
       :class="{ 'cmap-container--picking': pickingCoordinates, 'cmap-container--panning': pan?.moved }"
       :aria-busy="!viewReady && loadState === 'loading'" :aria-label="imageAlt"

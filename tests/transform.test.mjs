@@ -45,3 +45,55 @@ test('small images can fit above the ordinary maximum without zooming backwards'
   close(m.state.scale, 500)
   assert.ok(m.maxScale() >= m.fitScale())
 })
+
+test('custom limits apply to wheel, pinch, initial view and fit', () => {
+  const m = map()
+  m.configure({ ...m.state, minScale: 0.2, maxScale: 2 })
+  m.zoomBy(400, 250, 10000)
+  close(m.state.scale, 0.2)
+  close(m.state.offsetX, 240)
+  close(m.state.offsetY, 150)
+  m.transformGesture(300, 200, 400, 250, 1000)
+  close(m.state.scale, 2)
+  m.centerAtScale(10, 0, 0)
+  close(m.state.scale, 2)
+  m.centerAtScale(0.01, 0, 0)
+  close(m.state.scale, 0.2)
+  m.configure({ ...m.state, minScale: 0.75 })
+  m.fitToContainer()
+  close(m.state.scale, 0.75)
+  m.configure({ ...m.state, minScale: null, maxScale: 0.25 })
+  m.fitToContainer()
+  close(m.state.scale, 0.25)
+  close(m.minScale(), 0.25)
+})
+
+test('maximum wins over an inverted range and equal limits lock zoom', () => {
+  for (const minScale of [2, 3]) {
+    const m = map()
+    m.configure({ ...m.state, minScale, maxScale: 2 })
+    m.fitToContainer()
+    close(m.minScale(), 2)
+    close(m.state.scale, 2)
+    m.zoomAt(400, 250, 0.01)
+    close(m.state.scale, 2)
+    m.zoomAt(400, 250, 100)
+    close(m.state.scale, 2)
+  }
+})
+
+test('invalid limits fall back to automatic bounds and null restores defaults', () => {
+  for (const value of [null, undefined, 0, -1, NaN, Infinity]) {
+    const m = map()
+    m.configure({ ...m.state, minScale: value, maxScale: value })
+    close(m.minScale(), 0.5)
+    close(m.maxScale(), 50)
+    m.centerAtScale(NaN, 0, 0)
+    close(m.state.scale, 0.5)
+  }
+  const m = map()
+  m.configure({ ...m.state, minScale: 0.1, maxScale: 1 })
+  m.configure({ ...m.state, minScale: null, maxScale: null })
+  close(m.minScale(), 0.5)
+  close(m.maxScale(), 50)
+})

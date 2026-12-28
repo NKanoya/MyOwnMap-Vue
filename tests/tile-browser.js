@@ -70,6 +70,17 @@ export async function checkTileLoading({ check, waitFor, tick }) {
     await waitFor(() => status?.failed > 0)
     check(find('.cmap-tile') && find('.cmap-retry') && find('.cmap-preview'),
       'a failed tile preserves loaded tiles and the preview with a retry control')
+    const world = find('.cmap-world')
+    const rendering = selector => getComputedStyle(find(selector)).imageRendering
+    check(world.style.transform.startsWith('translate(') && getComputedStyle(world).willChange === 'auto'
+      && rendering('.cmap-tile') === 'pixelated' && rendering('.cmap-preview') === 'pixelated',
+      'pixelated tiles and preview scale without a forced world compositor layer')
+    options.pixelated = false
+    await tick()
+    check(rendering('.cmap-tile') === 'auto' && rendering('.cmap-preview') === 'auto',
+      'smooth mode applies to both tiles and preview')
+    options.pixelated = true
+    await tick()
     check(requests.filter(url => url.endsWith('/2/0/0.svg')).length === 3, 'tile failures stop after two automatic retries')
     const before = position()
     failing = false

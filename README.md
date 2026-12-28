@@ -91,7 +91,7 @@ On mount, the view uses `initialScale` + `initialCenter` if set, otherwise the
 image auto-fits the container. Annotations appear immediately. Drag to pan,
 scroll to zoom. The home button restores the initial view. Panning and zooming
 are bounded by `boundaryMargin` — the map can't be dragged past the container
-edge (plus the margin) and can't zoom out smaller than the fit-to-container
+edge (plus the margin) and, by default, can't zoom out smaller than the fit-to-container
 scale.
 
 ---
@@ -132,11 +132,13 @@ from the origin" on the underlying image.
 | `pixelated` | `Boolean` | `true` | Render the base map with nearest-neighbor scaling (sharp pixels when zoomed) instead of smooth interpolation. |
 | `initialScale` | `Number\|null` | `null` | Initial zoom scale (multiple of natural size). When `null` the image auto-fits the container. When set, `initialCenter` is used as the anchor. |
 | `initialCenter` | `{ x, y }` | `{ x: 0, y: 0 }` | Initial view center in user coordinates (relative to origin). Ignored when `initialScale` is `null`. |
-| `boundaryMargin` | `Number` | `100` | Max background margin (px) allowed when panning / zooming. The map can't be panned past this margin beyond the container edge, nor zoomed out smaller than fitting the container. |
+| `boundaryMargin` | `Number` | `100` | Max background margin (px) allowed when panning. Images smaller than the container stay centered; zoom limits are set by `minScale` / `maxScale`. |
 | `icons` | `Function` | `null` | Icon resolver: `(desc) => Component \| { component, props } \| null`. Receives the annotation's `icon` field and returns a Vue component, or `{ component, props }` to also pass props. Leave `null` to treat `icon` as a plain image URL. |
 | `styles` | `Array<{ fontSize?, fontWeight?, color?, stroke?, textShadow?, iconColor?, iconBg? }>` | `[]` | Per-label style groups. Each annotation points at one via its `style` index; omitted fields and out-of-range / `-1` indices fall back to the component defaults. Independent of `visible`. |
 | `showCoordinate` | `Boolean` | `true` | Show the live cursor coordinate readout. |
 | `showFitView` | `Boolean` | `true` | Show the full-map toolbar button; `fitView()` remains available via ref. |
+| `minScale` | `Number\|null` | `null` | Minimum zoom (1 = 100%). Defaults to the fit scale, capped by the effective maximum. |
+| `maxScale` | `Number\|null` | `null` | Maximum zoom (1 = 100%). Defaults to the larger of 50 and the fit scale. |
 | `coordinatePrecision` | `Number` | `1` | Decimal places in the readout. |
 | `debug` | `Boolean` | `false` | Show the coordinate picker button. Turning this off exits picker mode and hides the button. |
 | `theme` | `"light" \| "dark" \| "auto"` | `"light"` | Control theme; image colors stay unchanged. |
@@ -218,6 +220,15 @@ and permits the Fullscreen API, **Fullscreen** expands the map and its controls.
 Click again or press Escape to exit. Container resizing keeps a fitted map fitted
 and otherwise preserves the center and zoom where possible. Unsupported browsers
 hide the button; failed requests show a notice.
+
+Use `:minScale="0.25" :maxScale="4"` to limit zoom to 25%–400% of the original
+image size. Both limits accept positive finite numbers or `null` for automatic
+bounds. Invalid numbers fall back to automatic bounds. If the minimum exceeds
+the maximum, the maximum wins (zoom is locked there). Limits apply to initial
+views, reset, fit, buttons, wheel and touch gestures. Changing them at runtime
+clamps the current zoom while preserving the center where possible. Fit and
+fullscreen resizing also respect the limits, so a minimum above the fit scale
+can crop the image; a minimum below it allows extra background around the map.
 
 ```vue
 <MyOwnMap
