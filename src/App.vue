@@ -26,6 +26,7 @@ const showLabels = ref(true)
 const pixelated = ref(!builtIn)
 const showCoordinate = ref(true)
 const showFitView = ref(true)
+const constrainBounds = ref(false)
 const overlap = ref(false)
 const detailThreshold = ref(1.2)
 const labelBold = ref(true)
@@ -194,43 +195,63 @@ onBeforeUnmount(releaseImage)
       <section class="demo-map-section" aria-label="地图演示">
         <MyOwnMap ref="mapRef" v-model:selectedAnnotationId="selectedId" :imageSrc="imageSrc" :origin="origin"
           :tileSource="activeTileSource"
+          :constrainBounds="constrainBounds"
           v-bind="imageSrc === defaultImage ? demoOptions : {}"
           :annotations="annotations" :styles="styles" :icons="getIcon" :labelBold="labelBold" :pixelated="pixelated" :theme="theme" :debug="debug" :showCoordinate="showCoordinate" :showFitView="showFitView"
-          style="font-family: sans-serif" height="clamp(420px, 68vh, 720px)"
+          style="font-family: sans-serif" height="var(--demo-map-height)"
           @view-change="view = $event" @ready="imageStatus = 'ready'" @error="imageStatus = 'error'"
           @tiles-load="tileStatus = $event; imageStatus = $event.state" />
         <div class="demo-map-caption"><span>{{ imageName }}</span><span v-if="view">{{ (view.scale * 100).toFixed(1) }}% <i /> 原点 800, 500</span></div>
         <p class="demo-note">切换底图后沿用演示标注。主题切换仅改变控件。</p>
       </section>
       <aside class="demo-sidebar" aria-label="演示设置">
-        <section class="demo-group"><h2>地图来源</h2><p>使用自己的图片，检查真实使用效果。</p>
+        <header class="demo-panel-header"><div><h2>演示设置</h2><p>即时调整，探索地图效果</p></div><span class="demo-panel-badge">实时</span></header>
+        <div class="demo-sidebar-scroll" tabindex="0" role="region" aria-label="可滚动的演示设置">
+        <details class="demo-group" open>
+          <summary><span>视图与交互<small>边界、底图与地图工具</small></span><span class="demo-chevron" aria-hidden="true" /></summary>
+          <div class="demo-group-body">
+            <label class="demo-toggle"><span>限制地图边界<small id="bounds-help">拖动到边缘停止，缩放保持铺满</small></span><input v-model="constrainBounds" type="checkbox" role="switch" aria-describedby="bounds-help" /></label>
+            <label class="demo-toggle"><span>像素化底图</span><input v-model="pixelated" type="checkbox" role="switch" /></label>
+            <label class="demo-toggle"><span>实时坐标</span><input v-model="showCoordinate" type="checkbox" role="switch" /></label>
+            <label class="demo-toggle"><span>显示全图按钮</span><input v-model="showFitView" type="checkbox" role="switch" /></label>
+          </div>
+        </details>
+        <details class="demo-group" open>
+          <summary><span>标注显示<small>文字样式与显示层级</small></span><span class="demo-chevron" aria-hidden="true" /></summary>
+          <div class="demo-group-body">
+            <label class="demo-toggle"><span>显示标注</span><input v-model="showLabels" type="checkbox" role="switch" /></label>
+            <label class="demo-toggle"><span>标注粗体</span><input v-model="labelBold" type="checkbox" role="switch" /></label>
+            <label class="demo-range"><span>详细标注显示阈值 <output>{{ detailThreshold.toFixed(1) }}×</output></span>
+              <input v-model.number="detailThreshold" type="range" min="0.2" max="3" step="0.1" />
+            </label>
+          </div>
+        </details>
+        <details class="demo-group">
+          <summary><span>地图来源<small>本地图片或在线切片</small></span><span class="demo-chevron" aria-hidden="true" /></summary>
+          <div class="demo-group-body">
+          <label class="demo-file-button">选择本地底图 <span aria-hidden="true">↗</span><input ref="fileInput" type="file" accept="image/*" @change="useLocalImage" /></label>
+          <p class="demo-small">图片仅在浏览器内读取。</p>
           <label class="demo-toggle"><span>按视野加载切片</span><input v-model="useTiles" :disabled="!selectedTileSource" type="checkbox" role="switch" /></label>
           <label class="demo-source-label">切片清单地址
             <input v-model="tileSourceInput" class="demo-source-input" type="text" placeholder="/maps/test/manifest.json" />
           </label>
           <button class="demo-text-button" :disabled="!tileSourceInput.trim()" @click="loadTileSource">加载切片地图</button>
           <p v-if="tileStatus && activeTileSource" class="demo-small" aria-live="polite">层级 {{ tileStatus.level ?? '—' }} · 当前区域 {{ tileStatus.loaded }}/{{ tileStatus.total }}<span v-if="tileStatus.failed"> · {{ tileStatus.failed }} 块失败</span></p>
-          <label class="demo-file-button">选择本地底图 <span aria-hidden="true">↗</span><input ref="fileInput" type="file" accept="image/*" @change="useLocalImage" /></label>
           <button class="demo-text-button" @click="restoreDemo">恢复演示地图</button>
-          <p class="demo-small">图片仅在浏览器内读取。</p>
-        </section>
-        <section class="demo-group"><h2>标注与显示</h2>
-          <label class="demo-toggle"><span>显示标注</span><input v-model="showLabels" type="checkbox" role="switch" /></label>
-          <label class="demo-toggle"><span>像素化底图</span><input v-model="pixelated" type="checkbox" role="switch" /></label>
-          <label class="demo-toggle"><span>标注粗体</span><input v-model="labelBold" type="checkbox" role="switch" /></label>
-          <label class="demo-toggle"><span>实时坐标</span><input v-model="showCoordinate" type="checkbox" role="switch" /></label>
-          <label class="demo-toggle"><span>显示全图按钮</span><input v-model="showFitView" type="checkbox" role="switch" /></label>
+          </div>
+        </details>
+        <details class="demo-group">
+          <summary><span>调试与事件<small>坐标拾取、异常与点击反馈</small></span><span class="demo-chevron" aria-hidden="true" /></summary>
+          <div class="demo-group-body">
+          <label class="demo-toggle"><span>调试模式<small>允许使用工具栏取坐标</small></span><input v-model="debug" type="checkbox" role="switch" /></label>
           <label class="demo-toggle"><span>复现同坐标重叠</span><input v-model="overlap" type="checkbox" role="switch" /></label>
-          <label class="demo-range"><span>详细标注显示阈值 <output>{{ detailThreshold.toFixed(1) }}×</output></span>
-            <input v-model.number="detailThreshold" type="range" min="0.2" max="3" step="0.1" />
-          </label>
-        </section>
-        <section class="demo-group"><h2>交互检查</h2><p v-if="builtIn">点击任意标注查看事件反馈。</p><p v-else>Garden 显式配置了 onClick，点击后在下方显示结果；其他标注仅展示。原标注样式不变。</p>
-          <p>触屏：单指移动，双指缩放；双击放大，双击后按住上下滑动可单手缩放。</p>
-          <label class="demo-toggle"><span>调试模式（允许取坐标）</span><input v-model="debug" type="checkbox" role="switch" /></label>
           <button class="demo-text-button" @click="showError">测试加载失败 <span aria-hidden="true">↗</span></button>
+          <p class="demo-small">{{ builtIn ? '点击任意标注查看事件反馈。' : '点击 Garden 查看事件反馈，其他标注仅展示。' }}</p>
           <div class="demo-event" aria-live="polite"><span>最近点击 <small>{{ clickCount }} 次</small></span><strong>{{ lastClick ? lastClick.text : '等待选择地点' }}</strong><code v-if="lastClick">x {{ lastClick.x }} · y {{ lastClick.y }}</code></div>
-        </section>
+          </div>
+        </details>
+        <p class="demo-scroll-hint">触屏：单指移动 · 双指缩放<br />双击后按住上下滑动，可单手缩放</p>
+        </div>
       </aside>
     </div>
   </main>
@@ -240,8 +261,8 @@ onBeforeUnmount(releaseImage)
 body { margin: 0; font-family: 'Segoe UI', system-ui, sans-serif; }
 .demo-source-label { display: block; font-size: 12px; }
 .demo-source-input { box-sizing: border-box; display: block; width: 100%; margin-top: 8px; padding: 9px 10px; border: 1px solid var(--demo-line); border-radius: 8px; background: var(--demo-soft); color: var(--demo-text); font: inherit; }
-.demo-page { --demo-bg: #fff; --demo-text: #262626; --demo-muted: #858585; --demo-soft: #f5f5f5; --demo-line: #ededed; min-height: 100vh; box-sizing: border-box; padding: 0 36px 28px; background: var(--demo-bg); color: var(--demo-text); }
-.demo-page--dark { --demo-bg: #171717; --demo-text: #ececec; --demo-muted: #a0a0a0; --demo-soft: #262626; --demo-line: #303030; color-scheme: dark; }
+.demo-page { --demo-map-height: clamp(420px, 68vh, 720px); --demo-bg: #fff; --demo-text: #262626; --demo-muted: #858585; --demo-soft: #f5f5f5; --demo-line: #ededed; --demo-scroll-thumb: #c6cbd3; --demo-scroll-hover: #929ba9; min-height: 100vh; box-sizing: border-box; padding: 0 36px 28px; background: var(--demo-bg); color: var(--demo-text); }
+.demo-page--dark { --demo-bg: #171717; --demo-text: #ececec; --demo-muted: #a0a0a0; --demo-soft: #262626; --demo-line: #303030; --demo-scroll-thumb: #49515d; --demo-scroll-hover: #727d8d; color-scheme: dark; }
 .demo-header, .demo-intro, .demo-workspace { max-width: 1440px; margin: 0 auto; }
 .demo-header { display: flex; align-items: center; justify-content: space-between; gap: 24px; height: 80px; border-bottom: 1px solid var(--demo-line); font-size: 13px; }
 .demo-brand { display: flex; align-items: center; gap: 12px; }
@@ -259,28 +280,49 @@ body { margin: 0; font-family: 'Segoe UI', system-ui, sans-serif; }
 .demo-live { display: flex; align-items: center; gap: 7px; color: var(--demo-muted); font-size: 12px; white-space: nowrap; }
 .demo-live i { width: 5px; height: 5px; border-radius: 50%; background: #329876; }
 .demo-live--error i { background: #d98d40; }
-.demo-workspace { display: grid; grid-template-columns: minmax(0, 1fr) 244px; gap: 32px; }
+.demo-workspace { display: grid; grid-template-columns: minmax(0, 1fr) 300px; align-items: start; gap: 24px; }
+.demo-sidebar { height: var(--demo-map-height); min-width: 0; box-sizing: border-box; display: flex; flex-direction: column; overflow: hidden; border: 1px solid var(--demo-line); border-radius: 14px; background: var(--demo-bg); }
+.demo-panel-header { display: flex; align-items: center; justify-content: space-between; flex: none; padding: 18px; border-bottom: 1px solid var(--demo-line); }
+.demo-panel-header h2 { margin: 0; font-size: 14px; font-weight: 600; }
+.demo-panel-header p { margin: 5px 0 0; font-size: 11px; color: var(--demo-muted); }
+.demo-panel-badge { padding: 4px 8px; border-radius: 6px; background: var(--demo-soft); color: var(--demo-muted); font-size: 10px; }
+.demo-sidebar-scroll { flex: 1; min-height: 0; overflow-y: auto; overflow-x: hidden; overscroll-behavior-y: contain; scrollbar-gutter: stable; scrollbar-width: thin; scrollbar-color: var(--demo-scroll-thumb) var(--demo-soft); padding: 0 10px 12px 16px; }
+.demo-sidebar-scroll::-webkit-scrollbar { width: 7px; }
+.demo-sidebar-scroll::-webkit-scrollbar-track { background: var(--demo-soft); border-radius: 10px; }
+.demo-sidebar-scroll::-webkit-scrollbar-thumb { background: var(--demo-scroll-thumb); border: 2px solid var(--demo-soft); border-radius: 10px; }
+.demo-sidebar-scroll::-webkit-scrollbar-thumb:hover { background: var(--demo-scroll-hover); }
+.demo-sidebar-scroll:focus-visible { outline: 2px solid #2563eb; outline-offset: -2px; }
 .demo-map-section { min-width: 0; }
 .demo-map-caption { display: flex; justify-content: space-between; gap: 16px; color: var(--demo-muted); font-size: 11px; margin-top: 14px; }
 .demo-map-caption > span { overflow-wrap: anywhere; }
 .demo-map-caption > span:last-child { display: flex; gap: 10px; align-items: center; white-space: nowrap; }
 .demo-map-caption i { width: 1px; height: 9px; background: var(--demo-line); }
 .demo-note { color: var(--demo-muted); font-size: 11px; margin: 8px 0; }
-.demo-group { padding: 2px 0 20px; margin-bottom: 20px; border-bottom: 1px solid var(--demo-line); }
-.demo-group:last-child { border-bottom: 0; margin-bottom: 0; }
-.demo-group h2 { font-size: 13px; font-weight: 600; margin: 0 0 10px; }
+.demo-group { border-bottom: 1px solid var(--demo-line); }
+.demo-group summary { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 17px 2px; list-style: none; font-size: 12px; font-weight: 600; cursor: pointer; }
+.demo-group summary::-webkit-details-marker { display: none; }
+.demo-group summary:hover { color: #2563eb; }
+.demo-group summary small { display: block; margin-top: 5px; font-size: 10px; font-weight: 400; color: var(--demo-muted); }
+.demo-chevron { width: 6px; height: 6px; margin-right: 4px; flex: none; border-right: 1.5px solid var(--demo-muted); border-bottom: 1.5px solid var(--demo-muted); transform: rotate(-45deg); transition: transform .15s ease; }
+.demo-group[open] > summary .demo-chevron { transform: rotate(45deg); }
+.demo-group-body { padding: 0 2px 16px; }
 .demo-group p { color: var(--demo-muted); font-size: 12px; line-height: 1.8; margin: 0 0 14px; }
+.demo-scroll-hint { margin: 16px 2px 0; font-size: 10px; line-height: 1.8; color: var(--demo-muted); }
 .demo-file-button { position: relative; display: flex; justify-content: space-between; align-items: center; padding: 10px 12px; background: var(--demo-soft); border-radius: 8px; font-size: 12px; cursor: pointer; }
 .demo-file-button input { position: absolute; inset: 0; width: 100%; opacity: 0; cursor: pointer; }
 .demo-text-button { display: block; padding: 8px 0; margin: 4px 0 0; border: 0; color: var(--demo-muted); background: transparent; line-height: 1.5; font-family: inherit; font-size: 12px; cursor: pointer; }
 .demo-text-button:hover { color: var(--demo-text); }
+.demo-text-button:disabled { opacity: .45; cursor: not-allowed; }
 .demo-group .demo-small { font-size: 11px; margin: 5px 0 0; }
-.demo-toggle { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin: 16px 0; font-size: 12px; cursor: pointer; }
+.demo-toggle { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 38px; margin: 0; padding: 3px 0; font-size: 12px; cursor: pointer; }
+.demo-toggle > span { min-width: 0; }
+.demo-toggle small { display: block; color: var(--demo-muted); font-size: 10px; line-height: 1.6; margin-top: 4px; }
 .demo-toggle input { appearance: none; position: relative; width: 29px; height: 17px; border-radius: 12px; margin: 0; flex: none; background: #d8d8d8; cursor: pointer; transition: background .15s ease; }
 .demo-toggle input::after { content: ''; position: absolute; top: 3px; left: 3px; width: 11px; height: 11px; border-radius: 50%; background: #fff; transition: transform .15s ease; }
 .demo-toggle input:checked { background: #2563eb; }
 .demo-toggle input:checked::after { transform: translateX(12px); }
-.demo-range { display: block; margin-top: 24px; font-size: 12px; }
+.demo-toggle input:disabled { opacity: .45; cursor: not-allowed; }
+.demo-range { display: block; margin-top: 14px; font-size: 12px; }
 .demo-range > span { display: flex; justify-content: space-between; }
 .demo-range output { color: var(--demo-muted); font-variant-numeric: tabular-nums; }
 .demo-range input { width: 100%; margin: 12px 0 0; accent-color: #2563eb; height: 3px; cursor: pointer; }
@@ -289,8 +331,8 @@ body { margin: 0; font-family: 'Segoe UI', system-ui, sans-serif; }
 .demo-event small { font-size: inherit; }
 .demo-event strong { display: block; font-size: 12px; font-weight: 500; margin-top: 9px; }
 .demo-event code { display: block; font-size: 11px; margin-top: 6px; color: var(--demo-muted); }
-.demo-page button:not(.cmap-label):focus-visible, .demo-page input:focus-visible, .demo-file-button:focus-within { outline: 2px solid #2563eb; outline-offset: 3px; }
-@media (max-width: 900px) { .demo-page { padding: 0 20px 20px; } .demo-workspace { grid-template-columns: 1fr; gap: 20px; } .demo-sidebar { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 24px; } }
-@media (max-width: 600px) { .demo-page { padding: 0 12px 16px; } .demo-header { height: 64px; gap: 8px; } .demo-brand { gap: 7px; } .demo-brand > span:last-child, .demo-header-divider { display: none; } .demo-intro { padding: 25px 0 20px; align-items: flex-start; } .demo-intro h1 { font-size: 22px; } .demo-intro p { max-width: 210px; line-height: 1.8; } .demo-sidebar { grid-template-columns: 1fr; gap: 0; } .demo-map-caption { font-size: 10px; gap: 10px; } }
+.demo-page button:not(.cmap-label):focus-visible, .demo-page input:focus-visible, .demo-group summary:focus-visible, .demo-file-button:focus-within { outline: 2px solid #2563eb; outline-offset: 3px; }
+@media (max-width: 900px) { .demo-page { padding: 0 20px 20px; } .demo-workspace { grid-template-columns: 1fr; gap: 20px; } .demo-sidebar { height: clamp(360px, 60vh, 520px); } }
+@media (max-width: 600px) { .demo-page { padding: 0 12px 16px; } .demo-header { height: 64px; gap: 8px; } .demo-brand { gap: 7px; } .demo-brand > span:last-child, .demo-header-divider { display: none; } .demo-intro { padding: 25px 0 20px; align-items: flex-start; } .demo-intro h1 { font-size: 22px; } .demo-intro p { max-width: 210px; line-height: 1.8; } .demo-map-caption { font-size: 10px; gap: 10px; } }
 @media (prefers-reduced-motion: reduce) { .demo-page * { transition: none !important; } }
 </style>
