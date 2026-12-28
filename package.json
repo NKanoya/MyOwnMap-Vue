@@ -1,6 +1,6 @@
 {
   "name": "@nkanoya/my-own-map-vue",
-  "version": "2.1.0",
+  "version": "2.2.0",
   "description": "Self-rolled PrimeVue-flavored image-map component for Vue 3 — any image, pan/zoom, pixel-space annotations with per-level zoom gating.",
   "type": "module",
   "private": false,

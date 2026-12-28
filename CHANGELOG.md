@@ -4,6 +4,15 @@
 [![license](https://img.shields.io/npm/l/@nkanoya/my-own-map-vue)](./LICENSE)
 [![downloads](https://img.shields.io/npm/dm/@nkanoya/my-own-map-vue)](https://www.npmjs.com/package/@nkanoya/my-own-map-vue)
 
+## v2.2.0
+
+- 新增地图全屏按钮与 `toggleFullscreen()` 方法，切换全屏时尽量保留视图中心与倍率。
+- 新增 `minScale` / `maxScale`，初始视图、复位、全图适配、滚轮、按钮、触摸缩放及容器尺寸变化均遵守有效倍率范围。
+- 新增默认关闭的 `constrainBounds`：开启后拖动到边界停止，缩放自动修正偏移，并保证地图铺满视口。此模式忽略 `boundaryMargin`，低于铺满倍率的缩放限制会被修正。
+- 新增 `showFitView` 控制全图按钮；`constrainBounds` 开启时优先限制边界并隐藏全图按钮，两者也可同时关闭。通过 ref 调用 `fitView()` 仍遵守边界限制。
+- 改进像素化底图渲染，演示设置按功能折叠分组，支持独立滚动、主题滚动条与边界测试开关。
+- 更新 TypeScript 声明、中英文文档、发布流程及回归测试。
+
 ## v2.1.0
 
 - 新增离线图片切片工具，生成多级无损 WebP 或 PNG 切片、预览图及清单，支持透明像素、奇数宽高和 EXIF 方向。
