@@ -214,6 +214,7 @@ onBeforeUnmount(releaseImage)
             <label class="demo-toggle"><span>像素化底图</span><input v-model="pixelated" type="checkbox" role="switch" /></label>
             <label class="demo-toggle"><span>实时坐标</span><input v-model="showCoordinate" type="checkbox" role="switch" /></label>
             <label class="demo-toggle"><span>显示全图按钮</span><input v-model="showFitView" type="checkbox" role="switch" /></label>
+            <p class="demo-small">边界限制优先：开启时隐藏全图按钮，也可同时关闭。</p>
           </div>
         </details>
         <details class="demo-group" open>
